@@ -222,7 +222,7 @@ export async function registerPayheroHostChannel({
     throw err;
   }
 
-  const attemptRegister = async (accId) => {
+  const attemptRegister = async (accId, shortCodeValue) => {
     const res = await fetch(PAYHERO_CHANNELS_URL, {
       method: 'POST',
       headers: {
@@ -232,7 +232,7 @@ export async function registerPayheroHostChannel({
       body: JSON.stringify({
         channel_type: channelType,
         account_id: accId,
-        short_code: numericShortCode,
+        short_code: shortCodeValue,
         account_number: String(accountNumber || '').trim(),
         description: String(description || 'Monte Events Host Channel').trim().slice(0, 120),
       }),
@@ -247,16 +247,22 @@ export async function registerPayheroHostChannel({
     return { res, rawText, json };
   };
 
-  // 2. Register new channel on PayHero v2
-  let { res, rawText, json } = await attemptRegister(accountId);
+  // 2. Register new channel on PayHero v2 (try numeric short_code, then string short_code, then discovered account_id)
+  let { res, rawText, json } = await attemptRegister(accountId, numericShortCode);
 
-  // If envAccountId failed with 400 and PayHero's own channels reported a different account_id, retry with it
+  if (!res.ok && res.status === 400) {
+    ({ res, rawText, json } = await attemptRegister(accountId, String(numericShortCode)));
+  }
+
   if (
     !res.ok &&
     discoveredAccountId &&
     discoveredAccountId !== accountId
   ) {
-    ({ res, rawText, json } = await attemptRegister(discoveredAccountId));
+    ({ res, rawText, json } = await attemptRegister(discoveredAccountId, numericShortCode));
+    if (!res.ok && res.status === 400) {
+      ({ res, rawText, json } = await attemptRegister(discoveredAccountId, String(numericShortCode)));
+    }
   }
 
   if (!res.ok || json.success === false) {

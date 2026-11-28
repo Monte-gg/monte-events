@@ -1292,6 +1292,11 @@ app.get('/api/payments/payhero-status', async (_req, res) => {
       hasEnvAccountId: Boolean(getPayheroAccountId()),
       discoveredAccountIdPresent: Boolean(discoveredAccountId),
       channelsCount: channels.length,
+      channelTypes: channels.map((ch) => ({
+        channel_type: ch.channel_type || null,
+        short_code: ch.short_code || null,
+        is_active: ch.is_active ?? null,
+      })),
     });
   } catch (err) {
     return res.status(500).json({ ok: false, error: err.message });
