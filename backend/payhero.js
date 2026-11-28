@@ -27,8 +27,13 @@ export function getPayheroAccountId() {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+export function getPayheroChannelId() {
+  const parsed = Number.parseInt(String(process.env.PAYHERO_CHANNEL_ID || '').trim(), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function isPayheroConfigured() {
-  return Boolean(getPayheroAuthHeader());
+  return Boolean(getPayheroAuthHeader() && getPayheroChannelId());
 }
 
 /**
@@ -319,12 +324,13 @@ export async function initiatePayheroStkPush({
     throw err;
   }
 
-  const resolvedChannelId = Number.parseInt(String(channelId ?? ''), 10);
+  const resolvedChannelId =
+    Number.parseInt(String(channelId ?? ''), 10) || getPayheroChannelId();
   if (!Number.isFinite(resolvedChannelId) || resolvedChannelId <= 0) {
     const err = new Error(
-      'This event does not have an instant STK Push payout channel configured. Please pay the host directly via M-PESA and submit your confirmation code.'
+      'PayHero channel is not configured on the server (missing PAYHERO_CHANNEL_ID).'
     );
-    err.statusCode = 400;
+    err.statusCode = 503;
     throw err;
   }
 

@@ -198,10 +198,6 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
     });
   }, [editingPayout]);
 
-  const hasDirectStkChannel = Boolean(
-    event.payheroChannelId && event.payheroChannelId > 0
-  );
-
   const handleSavePayout = (e: React.FormEvent) => {
     e.preventDefault();
     if (!onUpdateRoom) return;
@@ -928,16 +924,8 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                         : currentUserGuest?.paid
                         ? `✓ Payment Verified${currentUserGuest.mpesaCode ? ` (${currentUserGuest.mpesaCode})` : ''} — You are officially In the Event!`
                         : currentUserGuest?.paymentStatus === 'submitted'
-                        ? `⏳ M-PESA Code ${currentUserGuest.mpesaCode || ''} submitted — waiting for ${event.createdBy} to verify.`
-                        : hasDirectStkChannel
-                        ? `✓ Instant STK Push goes straight to ${event.createdBy}'s ${
-                            event.payoutType === 'bank'
-                              ? 'Bank Account'
-                              : event.payoutType === 'till'
-                              ? 'M-PESA Till'
-                              : 'M-PESA Paybill'
-                          }.`
-                        : 'Send directly to the host’s M-PESA number above, then tap "I’ve Paid" to submit your M-PESA code.'}
+                        ? `⏳ Payment proof submitted — waiting for ${event.createdBy} to verify.`
+                        : 'Pay instantly via M-PESA STK Push, or send directly & paste your M-PESA code, SMS message, or bank statement reference.'}
                     </p>
                   </div>
                 </div>
@@ -961,26 +949,6 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     </span>
                   ) : (
                     <>
-                      {hasDirectStkChannel && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (user.memberSince === 'Preview Mode') {
-                              onPromptGuestPay?.();
-                              return;
-                            }
-                            if (!currentUserGuest) {
-                              onShowToast('Please join this room first before paying.');
-                              return;
-                            }
-                            setStkPayModalOpen(true);
-                          }}
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 px-5 py-3 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
-                        >
-                          <Smartphone className="h-4 w-4" />
-                          Pay {formatKES(event.costPerPerson)}
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -989,22 +957,36 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                             return;
                           }
                           if (!currentUserGuest) {
-                            onShowToast('Please join this room first before submitting your M-PESA code.');
+                            onShowToast('Please join this room first before paying.');
+                            return;
+                          }
+                          setStkPayModalOpen(true);
+                        }}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 px-5 py-3 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+                      >
+                        <Smartphone className="h-4 w-4" />
+                        Pay {formatKES(event.costPerPerson)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (user.memberSince === 'Preview Mode') {
+                            onPromptGuestPay?.();
+                            return;
+                          }
+                          if (!currentUserGuest) {
+                            onShowToast('Please join this room first before submitting payment proof.');
                             return;
                           }
                           setMpesaCodeInput(currentUserGuest.mpesaCode || '');
                           setMpesaModalGuest(currentUserGuest);
                         }}
-                        className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-3 text-xs font-extrabold transition active:scale-95 ${
-                          hasDirectStkChannel
-                            ? 'border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#0B1A3A] hover:border-[#1A6BFF] text-[#0A1E5C] dark:text-white'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg'
-                        }`}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#0B1A3A] hover:border-[#1A6BFF] px-4 py-3 text-xs font-extrabold text-[#0A1E5C] dark:text-white transition active:scale-95"
                       >
-                        <CheckCircle2 className="h-4 w-4" />
+                        <CheckCircle2 className="h-4 w-4 text-[#1A6BFF]" />
                         {currentUserGuest?.paymentStatus === 'submitted'
-                          ? 'Update M-PESA Code'
-                          : "I've Paid (Paste M-PESA Code)"}
+                          ? 'Update Payment Proof'
+                          : "I've Paid (Code / SMS / Bank)"}
                       </button>
                     </>
                   )}
@@ -1780,7 +1762,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                   </span>
                   <div>
                     <h3 className="text-base font-extrabold text-[#0A1E5C] dark:text-white">
-                      Submit M-PESA Code
+                      Submit Payment Proof
                     </h3>
                     <p className="text-xs text-[#0A1E5C]/60 dark:text-white/60">
                       For {mpesaModalGuest.name} · {formatKES(mpesaModalGuest.amount)}
@@ -1797,16 +1779,16 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
               </div>
 
               <p className="text-xs text-[#0A1E5C]/75 dark:text-white/75 leading-relaxed">
-                Paste the M-PESA confirmation code from your SMS (e.g.{' '}
-                <span className="font-mono font-bold">SLK84X92M1</span>). The room host will be notified to approve your payment.
+                Paste your M-PESA confirmation code (e.g.{' '}
+                <span className="font-mono font-bold">SLK84X92M1</span>), full M-PESA SMS message, or Bank transfer statement reference. The room host will verify and confirm your spot.
               </p>
 
-              <input
-                type="text"
+              <textarea
+                rows={3}
                 value={mpesaCodeInput}
-                onChange={(e) => setMpesaCodeInput(e.target.value.toUpperCase())}
-                placeholder="e.g. SLK84X92M1"
-                className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-3 text-sm font-mono font-extrabold tracking-wider text-[#0A1E5C] dark:text-white uppercase focus:border-[#1A6BFF] focus:outline-none"
+                onChange={(e) => setMpesaCodeInput(e.target.value)}
+                placeholder="Paste M-PESA code (e.g. SLK84X92M1), full M-PESA SMS message, or Bank reference..."
+                className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-3 text-sm font-mono font-bold text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none resize-none"
               />
 
               <div className="flex items-center justify-end gap-2 pt-1">
@@ -1824,7 +1806,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     onSubmitGuestMpesaCode(
                       event.id,
                       mpesaModalGuest.id,
-                      mpesaCodeInput.trim().toUpperCase()
+                      mpesaCodeInput.trim()
                     );
                     setMpesaModalGuest(null);
                     setMpesaCodeInput('');

@@ -13,6 +13,7 @@ import {
 import {
   fetchPayheroBankPaybills,
   getPayheroAccountId,
+  getPayheroChannelId,
   initiatePayheroStkPush,
   isPayheroConfigured,
   listPayheroChannels,
@@ -1432,18 +1433,19 @@ app.post('/api/payments/stk-push', async (req, res) => {
       if (evRow) eventRecord = evRow;
     }
 
-    const hostChannelId = Number.parseInt(
+    const eventChannelId = Number.parseInt(
       String(eventRecord?.payhero_channel_id ?? ''),
       10
     );
+    const resolvedChannelId =
+      Number.isFinite(eventChannelId) && eventChannelId > 0
+        ? eventChannelId
+        : getPayheroChannelId();
 
-    if (!Number.isFinite(hostChannelId) || hostChannelId <= 0) {
-      const hostMpesa = eventRecord?.mpesa_number
-        ? ` (${eventRecord.mpesa_number})`
-        : '';
-      return res.status(400).json({
+    if (!resolvedChannelId) {
+      return res.status(503).json({
         success: false,
-        error: `This event uses direct M-PESA Send Money${hostMpesa} instead of an instant STK Push channel. Please send your contribution directly to the host's M-PESA number and tap "I've Paid (Paste M-PESA Code)".`,
+        error: 'PayHero channel is not configured on the server (missing PAYHERO_CHANNEL_ID).',
       });
     }
 
@@ -1510,10 +1512,10 @@ app.post('/api/payments/stk-push', async (req, res) => {
       phone: normalizedPhone,
       reference,
       customerName: resolvedName,
-      channelId: hostChannelId,
+      channelId: resolvedChannelId,
     });
 
-    return res.json({ success: true, reference, channelId: hostChannelId });
+    return res.json({ success: true, reference, channelId: resolvedChannelId });
   } catch (err) {
     console.error('POST /api/payments/stk-push failed:', err);
     return res.status(err.statusCode || 500).json({
