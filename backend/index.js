@@ -12,8 +12,10 @@ import {
 } from './mailer.js';
 import {
   fetchPayheroBankPaybills,
+  getPayheroAccountId,
   initiatePayheroStkPush,
   isPayheroConfigured,
+  listPayheroChannels,
   normalizeKenyanPhone,
   registerPayheroHostChannel,
 } from './payhero.js';
@@ -1275,6 +1277,26 @@ async function confirmAttendeePayment({
     console.error('[payhero] Failed to confirm attendee guest row:', err?.message);
   }
 }
+
+// 0. GET /api/payments/payhero-status — Non-secret PayHero config check
+app.get('/api/payments/payhero-status', async (_req, res) => {
+  try {
+    const channels = await listPayheroChannels();
+    const discoveredAccountId =
+      channels
+        .map((ch) => Number.parseInt(String(ch.account_id ?? ''), 10))
+        .find((id) => Number.isFinite(id) && id > 0) || null;
+    return res.json({
+      ok: true,
+      hasAuthToken: isPayheroConfigured(),
+      hasEnvAccountId: Boolean(getPayheroAccountId()),
+      discoveredAccountIdPresent: Boolean(discoveredAccountId),
+      channelsCount: channels.length,
+    });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
 
 // 0. GET /api/payments/banks — Proxy PayHero Kenya bank paybills (with Kenyan bank fallback)
 app.get('/api/payments/banks', async (_req, res) => {
