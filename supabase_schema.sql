@@ -55,3 +55,11 @@ CREATE POLICY "Hosts can read own payouts"
   FOR SELECT
   TO authenticated
   USING (auth.uid() = host_user_id);
+
+-- 6. Add ProwlPay B2C Top-Up & transparent service fee columns to public.payments
+ALTER TABLE IF EXISTS public.payments
+  ADD COLUMN IF NOT EXISTS service_fee INTEGER DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS total_charged INTEGER DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS provider_reference TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_payments_provider_reference ON public.payments (provider_reference);

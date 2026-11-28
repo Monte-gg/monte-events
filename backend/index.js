@@ -22,7 +22,10 @@ import {
   registerPayheroHostChannel,
 } from './payhero.js';
 import {
+  calculateServiceFee,
+  getProwlpayB2cTopupStatus,
   getProwlpayTransferStatus,
+  initiateProwlpayB2cTopup,
   initiateProwlpayTransfer,
   isProwlpayConfigured,
 } from './prowlpay.js';
@@ -1384,75 +1387,26 @@ app.post('/api/payments/register-host-channel', async (req, res) => {
   }
 });
 
-// 1. POST /api/payments/stk-push — Authenticated PayHero Kenya M-PESA STK Push (Direct to Host Channel)
+// 1. POST /api/payments/stk-push — Authenticated ProwlPay B2C Wallet Top-Up STK Push
 app.post('/api/payments/stk-push', async (req, res) => {
   if (!requireSupabase(res)) return;
-  if (!isPayheroConfigured()) {
+  if (!isProwlpayConfigured()) {
     return res.status(503).json({
       success: false,
-      error: 'PayHero is not configured on the server yet (missing PAYHERO_AUTH_TOKEN).',
+      error: 'ProwlPay is not configured on the server yet (missing PROWLPAY_API_KEY).',
     });
   }
 
   try {
     // Require authenticated Supabase user
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required. Please sign in to pay via M-PESA.',
-      });
-    }
+    const authUser = await getAuthenticatedUser(req, res);
+    if (!authUser) return;
 
-    const { data: userData, error: userErr } = await supabase.auth.getUser(token);
-    if (userErr || !userData?.user) {
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid or expired session. Please sign in again.',
-      });
-    }
-
-    const authUser = userData.user;
     const { eventId, amount, phone, customerName } = req.body || {};
     if (!eventId || !amount || !phone) {
       return res.status(400).json({
         success: false,
         error: 'eventId, amount, and phone are required.',
-      });
-    }
-
-    // Look up the event's direct host PayHero channel_id from Supabase (rooms first, then legacy events)
-    let eventRecord = null;
-    const { data: roomRow } = await supabase
-      .from('rooms')
-      .select('id, name, created_by, payout_type, payhero_channel_id, mpesa_number')
-      .eq('id', String(eventId))
-      .maybeSingle();
-    if (roomRow) {
-      eventRecord = roomRow;
-    } else {
-      const { data: evRow } = await supabase
-        .from('events')
-        .select('id, name, created_by, payout_type, payhero_channel_id')
-        .eq('id', String(eventId))
-        .maybeSingle();
-      if (evRow) eventRecord = evRow;
-    }
-
-    const eventChannelId = Number.parseInt(
-      String(eventRecord?.payhero_channel_id ?? ''),
-      10
-    );
-    const resolvedChannelId =
-      Number.isFinite(eventChannelId) && eventChannelId > 0
-        ? eventChannelId
-        : getPayheroChannelId();
-
-    if (!resolvedChannelId) {
-      return res.status(503).json({
-        success: false,
-        error: 'PayHero channel is not configured on the server (missing PAYHERO_CHANNEL_ID).',
       });
     }
 
@@ -1464,13 +1418,16 @@ app.post('/api/payments/stk-push', async (req, res) => {
       });
     }
 
-    const roundedAmount = Math.round(Number(amount));
-    if (!roundedAmount || roundedAmount < 1) {
+    const ticketAmount = Math.round(Number(amount));
+    if (!ticketAmount || ticketAmount < 1) {
       return res.status(400).json({
         success: false,
         error: 'Payment amount must be at least KES 1.',
       });
     }
+
+    const serviceFee = calculateServiceFee(ticketAmount);
+    const totalCharged = ticketAmount + serviceFee;
 
     const resolvedName =
       String(customerName || '').trim() ||
@@ -1482,47 +1439,73 @@ app.post('/api/payments/stk-push', async (req, res) => {
     const shortId = Math.random().toString(36).substring(2, 8).toUpperCase();
     const reference = `MONTE-${Date.now()}-${shortId}`;
 
-    // Store pending payment record in Supabase (with graceful memory fallback)
+    // Trigger ProwlPay B2C Wallet Top-Up STK Push for totalCharged
+    const topup = await initiateProwlpayB2cTopup({
+      phone: normalizedPhone,
+      amount: totalCharged,
+    });
+
+    const providerReference = topup.providerReference;
+
+    // Store pending payment record in memory + Supabase payments table
     const memoryRecord = {
       event_id: String(eventId),
       user_id: authUser.id,
       user_email: authUser.email || '',
       customer_name: resolvedName,
-      amount: roundedAmount,
+      amount: ticketAmount,
+      service_fee: serviceFee,
+      total_charged: totalCharged,
       phone: normalizedPhone,
       reference,
-      provider: 'payhero',
+      provider: 'prowlpay_b2c_topup',
+      provider_reference: providerReference,
       status: 'pending',
       mpesa_receipt: null,
     };
     payheroPaymentsMemory.set(reference, memoryRecord);
 
     try {
-      const { error: insertErr } = await supabase.from('payments').insert({
+      const fullInsert = {
         event_id: String(eventId),
         user_id: authUser.id,
-        amount: roundedAmount,
+        amount: ticketAmount,
+        service_fee: serviceFee,
+        total_charged: totalCharged,
         phone: normalizedPhone,
         reference,
-        provider: 'payhero',
+        provider: 'prowlpay_b2c_topup',
+        provider_reference: providerReference,
         status: 'pending',
-      });
+      };
+      let { error: insertErr } = await supabase.from('payments').insert(fullInsert);
+      if (insertErr && /column .* does not exist/i.test(insertErr.message || '')) {
+        const retry = await supabase.from('payments').insert({
+          event_id: String(eventId),
+          user_id: authUser.id,
+          amount: ticketAmount,
+          phone: normalizedPhone,
+          reference,
+          provider: 'prowlpay_b2c_topup',
+          status: 'pending',
+        });
+        insertErr = retry.error;
+      }
       if (insertErr) {
-        console.warn('[payhero] payments table insert warning:', insertErr.message);
+        console.warn('[prowlpay] payments table insert warning:', insertErr.message);
       }
     } catch (dbErr) {
-      console.warn('[payhero] payments table insert skipped:', dbErr?.message);
+      console.warn('[prowlpay] payments table insert skipped:', dbErr?.message);
     }
 
-    await initiatePayheroStkPush({
-      amount: roundedAmount,
-      phone: normalizedPhone,
+    return res.json({
+      success: true,
       reference,
-      customerName: resolvedName,
-      channelId: resolvedChannelId,
+      providerReference,
+      ticketAmount,
+      serviceFee,
+      totalCharged,
     });
-
-    return res.json({ success: true, reference, channelId: resolvedChannelId });
   } catch (err) {
     console.error('POST /api/payments/stk-push failed:', err);
     return res.status(err.statusCode || 500).json({
@@ -1660,7 +1643,7 @@ app.post('/api/webhooks/payhero', async (req, res) => {
   }
 });
 
-// 3. GET /api/payments/status/:reference — Poll PayHero payment status
+// 3. GET /api/payments/status/:reference — Poll ProwlPay B2C Top-Up status & credit Room Wallet
 app.get('/api/payments/status/:reference', async (req, res) => {
   try {
     const reference = String(req.params.reference || '').trim();
@@ -1675,7 +1658,7 @@ app.get('/api/payments/status/:reference', async (req, res) => {
       try {
         const { data } = await supabase
           .from('payments')
-          .select('reference, status, mpesa_receipt, amount, event_id')
+          .select('*')
           .eq('reference', reference)
           .maybeSingle();
         if (data) dbRec = data;
@@ -1689,11 +1672,124 @@ app.get('/api/payments/status/:reference', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Payment not found.' });
     }
 
+    let currentStatus = String(record.status || 'pending').toLowerCase();
+    let mpesaReceipt = record.mpesa_receipt || null;
+    const ticketAmount = Math.round(Number(record.amount || 0));
+    const serviceFee = Number.isFinite(Number(record.service_fee))
+      ? Math.round(Number(record.service_fee))
+      : calculateServiceFee(ticketAmount);
+    const totalCharged =
+      Number(record.total_charged || 0) > 0
+        ? Math.round(Number(record.total_charged))
+        : ticketAmount + serviceFee;
+    const providerRef =
+      record.provider_reference || memRec?.provider_reference || null;
+
+    // Poll ProwlPay B2C Top-Up status when still pending
+    if (currentStatus === 'pending' && providerRef && isProwlpayConfigured()) {
+      try {
+        const remote = await getProwlpayB2cTopupStatus(providerRef);
+        const remoteStatus = remote.status;
+
+        if (['COMPLETED', 'SUCCESS', 'PAID'].includes(remoteStatus)) {
+          const finalReceipt = remote.mpesaReceipt || providerRef || reference;
+          let shouldCredit = false;
+
+          if (supabase && dbRec) {
+            // Conditional atomic update: only credit once when transitioning pending -> paid
+            const { data: claimed } = await supabase
+              .from('payments')
+              .update({
+                status: 'paid',
+                mpesa_receipt: finalReceipt,
+              })
+              .eq('reference', reference)
+              .eq('status', 'pending')
+              .select()
+              .maybeSingle();
+            if (claimed) {
+              shouldCredit = true;
+            }
+          } else if (memRec && memRec.status === 'pending') {
+            shouldCredit = true;
+          }
+
+          if (memRec) {
+            memRec.status = 'paid';
+            memRec.mpesa_receipt = finalReceipt;
+            payheroPaymentsMemory.set(reference, memRec);
+          }
+
+          currentStatus = 'paid';
+          mpesaReceipt = finalReceipt;
+
+          if (shouldCredit) {
+            let userEmail = memRec?.user_email || '';
+            let customerName = memRec?.customer_name || '';
+            const userId = record.user_id || memRec?.user_id || null;
+            const eventId = record.event_id || memRec?.event_id || null;
+
+            if (!userEmail && userId && supabase) {
+              try {
+                const { data: uData } = await supabase.auth.admin.getUserById(userId);
+                if (uData?.user) {
+                  userEmail = uData.user.email || '';
+                  customerName =
+                    customerName ||
+                    uData.user.user_metadata?.full_name ||
+                    uData.user.user_metadata?.name ||
+                    '';
+                }
+              } catch {
+                // Best-effort lookup
+              }
+            }
+
+            await confirmAttendeePayment({
+              eventId,
+              userEmail,
+              customerName,
+              phone: record.phone || memRec?.phone || '',
+              amount: ticketAmount,
+              receipt: finalReceipt,
+            });
+
+            // Credit ONLY ticketAmount (NOT totalCharged) to the event's Room Wallet
+            if (ticketAmount > 0 && eventId && supabase && UUID_RE.test(String(eventId))) {
+              await incrementEventWalletField(
+                String(eventId),
+                'wallet_balance',
+                ticketAmount
+              );
+            }
+          }
+        } else if (['FAILED', 'CANCELLED', 'CANCELED'].includes(remoteStatus)) {
+          currentStatus = 'failed';
+          if (memRec) {
+            memRec.status = 'failed';
+            payheroPaymentsMemory.set(reference, memRec);
+          }
+          if (supabase && dbRec) {
+            await supabase
+              .from('payments')
+              .update({ status: 'failed' })
+              .eq('reference', reference)
+              .eq('status', 'pending');
+          }
+        }
+      } catch (pollErr) {
+        console.warn('[prowlpay] B2C topup status poll warning:', pollErr?.message);
+      }
+    }
+
     return res.json({
       success: true,
       reference,
-      status: record.status || 'pending',
-      mpesaReceipt: record.mpesa_receipt || null,
+      status: currentStatus,
+      ticketAmount,
+      serviceFee,
+      totalCharged,
+      mpesaReceipt,
     });
   } catch (err) {
     console.error('GET /api/payments/status/:reference failed:', err);

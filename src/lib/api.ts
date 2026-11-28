@@ -733,6 +733,16 @@ export async function createMediaOnApi(
   }
 }
 
+export function calculateServiceFee(ticketAmount: number): number {
+  const amt = Math.round(Number(ticketAmount) || 0);
+  if (amt <= 0) return 0;
+  if (amt <= 100) return 5;
+  if (amt <= 500) return 10;
+  if (amt <= 1000) return 15;
+  if (amt <= 5000) return 20;
+  return 35;
+}
+
 export async function initiatePayheroStkPushOnApi(payload: {
   accessToken: string;
   eventId: string;
@@ -742,6 +752,10 @@ export async function initiatePayheroStkPushOnApi(payload: {
 }): Promise<{
   success: boolean;
   reference?: string;
+  providerReference?: string;
+  ticketAmount?: number;
+  serviceFee?: number;
+  totalCharged?: number;
   error?: string;
 }> {
   try {
@@ -761,6 +775,10 @@ export async function initiatePayheroStkPushOnApi(payload: {
     const data = (await res.json().catch(() => ({}))) as {
       success?: boolean;
       reference?: string;
+      providerReference?: string;
+      ticketAmount?: number;
+      serviceFee?: number;
+      totalCharged?: number;
       error?: string;
     };
     if (!res.ok || !data.success) {
@@ -772,6 +790,10 @@ export async function initiatePayheroStkPushOnApi(payload: {
     return {
       success: true,
       reference: data.reference,
+      providerReference: data.providerReference,
+      ticketAmount: data.ticketAmount,
+      serviceFee: data.serviceFee,
+      totalCharged: data.totalCharged,
     };
   } catch {
     return {
@@ -784,6 +806,9 @@ export async function initiatePayheroStkPushOnApi(payload: {
 export async function fetchPayheroPaymentStatusOnApi(reference: string): Promise<{
   success: boolean;
   status?: 'pending' | 'paid' | 'failed';
+  ticketAmount?: number;
+  serviceFee?: number;
+  totalCharged?: number;
   mpesaReceipt?: string | null;
   error?: string;
 }> {
@@ -794,6 +819,9 @@ export async function fetchPayheroPaymentStatusOnApi(reference: string): Promise
     const data = (await res.json().catch(() => ({}))) as {
       success?: boolean;
       status?: 'pending' | 'paid' | 'failed';
+      ticketAmount?: number;
+      serviceFee?: number;
+      totalCharged?: number;
       mpesaReceipt?: string | null;
       error?: string;
     };
@@ -803,6 +831,9 @@ export async function fetchPayheroPaymentStatusOnApi(reference: string): Promise
     return {
       success: true,
       status: data.status,
+      ticketAmount: data.ticketAmount,
+      serviceFee: data.serviceFee,
+      totalCharged: data.totalCharged,
       mpesaReceipt: data.mpesaReceipt || null,
     };
   } catch {

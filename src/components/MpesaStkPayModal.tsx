@@ -13,6 +13,7 @@ import { MonteEvent, UserProfile } from '../types';
 import { formatKES } from '../data/sampleData';
 import { supabase } from '../lib/supabase';
 import {
+  calculateServiceFee,
   fetchPayheroPaymentStatusOnApi,
   initiatePayheroStkPushOnApi,
 } from '../lib/api';
@@ -45,7 +46,11 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [reference, setReference] = useState<string>('');
   const [mpesaReceipt, setMpesaReceipt] = useState<string | null>(null);
-  const [secondsLeft, setSecondsLeft] = useState<number>(60);
+  const [secondsLeft, setSecondsLeft] = useState<number>(75);
+
+  const ticketAmount = Math.round(Number(event.costPerPerson || 0));
+  const serviceFee = calculateServiceFee(ticketAmount);
+  const totalCharged = ticketAmount + serviceFee;
 
   const pollIntervalRef = useRef<number | null>(null);
   const countdownRef = useRef<number | null>(null);
@@ -68,7 +73,7 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
       setErrorMsg(null);
       setReference('');
       setMpesaReceipt(null);
-      setSecondsLeft(60);
+      setSecondsLeft(75);
     } else {
       clearTimers();
     }
@@ -87,7 +92,7 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
   const startPolling = (ref: string) => {
     clearTimers();
     let elapsed = 0;
-    setSecondsLeft(60);
+    setSecondsLeft(75);
 
     countdownRef.current = window.setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
@@ -118,10 +123,10 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
         return;
       }
 
-      if (elapsed >= 60) {
+      if (elapsed >= 75) {
         clearTimers();
         setErrorMsg(
-          'Timed out waiting for M-PESA confirmation. If you already paid, use "I\'ve Paid (Paste M-PESA Code)" or try again.'
+          'Timed out waiting for M-PESA confirmation. If you already paid, use "I\'ve Paid" or try again.'
         );
         setStage('failed');
       }
@@ -198,7 +203,7 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
                   Pay via M-PESA
                 </h3>
                 <p className="truncate text-xs text-[#0A1E5C]/65 dark:text-white/65">
-                  Instant STK Push · Powered by PayHero
+                  Instant STK Push · Powered by ProwlPay
                 </p>
               </div>
             </div>
@@ -230,12 +235,28 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
                   {event.mpesaNumber ? ` (${event.mpesaNumber})` : ''}
                 </span>
               </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#0A1E5C]/60 dark:text-white/60">
+                  Event Contribution
+                </span>
+                <span className="font-extrabold text-[#0A1E5C] dark:text-white">
+                  {formatKES(ticketAmount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#0A1E5C]/60 dark:text-white/60">
+                  Service Fee
+                </span>
+                <span className="font-bold text-[#0A1E5C]/85 dark:text-white/85">
+                  {formatKES(serviceFee)}
+                </span>
+              </div>
               <div className="pt-2 border-t border-[#D6E6FF] dark:border-[#2B7FFF]/20 flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70">
-                  Amount Due
+                  Total to Pay
                 </span>
                 <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
-                  {formatKES(event.costPerPerson)}
+                  {formatKES(totalCharged)}
                 </span>
               </div>
             </div>
@@ -391,7 +412,7 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
 
             <div className="flex items-center justify-center gap-1.5 pt-1 text-[10px] font-semibold text-[#0A1E5C]/50 dark:text-white/50">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-              Secured by PayHero Kenya M-PESA
+              Secured by ProwlPay M-PESA
             </div>
           </div>
         </motion.div>

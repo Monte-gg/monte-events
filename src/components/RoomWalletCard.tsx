@@ -24,6 +24,7 @@ interface RoomWalletCardProps {
   event: MonteEvent;
   user: UserProfile;
   isHost: boolean;
+  refreshKey?: number;
   onShowToast: (msg: string, type?: 'success' | 'info') => void;
 }
 
@@ -31,6 +32,7 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
   event,
   user,
   isHost,
+  refreshKey = 0,
   onShowToast,
 }) => {
   const paidGuestsCount = event.guests.filter((g) => g.paid).length;
@@ -84,7 +86,7 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
     setWalletWithdrawn(Number(event.walletWithdrawn || 0));
     void loadWallet();
     return () => clearPoll();
-  }, [event.id, event.walletBalance, event.walletWithdrawn, loadWallet]);
+  }, [event.id, event.walletBalance, event.walletWithdrawn, refreshKey, loadWallet]);
 
   const available = Math.max(0, Math.round(walletBalance - walletWithdrawn));
   const progressPct =

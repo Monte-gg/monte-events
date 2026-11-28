@@ -1,4 +1,5 @@
 const PROWLPAY_TRANSFERS_URL = 'https://api.prowlpay.co.ke/v1/transfers';
+const PROWLPAY_B2C_TOPUP_URL = 'https://api.prowlpay.co.ke/v1/wallet/b2c/topup';
 
 function getProwlpayApiKey() {
   return (process.env.PROWLPAY_API_KEY || '').trim();
@@ -6,6 +7,153 @@ function getProwlpayApiKey() {
 
 export function isProwlpayConfigured() {
   return Boolean(getProwlpayApiKey());
+}
+
+/**
+ * Transparent customer service fee tiers (KES) so B2C withdrawal fees are self-funded.
+ */
+export function calculateServiceFee(ticketAmount) {
+  const amt = Math.round(Number(ticketAmount) || 0);
+  if (amt <= 0) return 0;
+  if (amt <= 100) return 5;
+  if (amt <= 500) return 10;
+  if (amt <= 1000) return 15;
+  if (amt <= 5000) return 20;
+  return 35;
+}
+
+/**
+ * Trigger a ProwlPay B2C Wallet Top-Up STK Push so guest funds land directly
+ * inside the ProwlPay B2C Wallet (self-funding automated host withdrawals).
+ */
+export async function initiateProwlpayB2cTopup({ phone, amount }) {
+  const apiKey = getProwlpayApiKey();
+  if (!apiKey) {
+    const err = new Error(
+      'ProwlPay is not configured on the server yet (missing PROWLPAY_API_KEY).'
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const roundedAmount = Math.round(Number(amount));
+  if (!Number.isFinite(roundedAmount) || roundedAmount < 1) {
+    const err = new Error('Payment amount must be at least KES 1.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const res = await fetch(PROWLPAY_B2C_TOPUP_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      phone: String(phone),
+      amount: roundedAmount,
+    }),
+  });
+
+  const rawText = await res.text().catch(() => '');
+  let json = {};
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = {};
+  }
+
+  const data = json.data || json;
+  const providerReference = String(
+    data?.provider_reference ||
+      json.provider_reference ||
+      data?.reference ||
+      data?.id ||
+      json.id ||
+      ''
+  ).trim();
+
+  if (!res.ok || json.success === false || !providerReference) {
+    const errMsg =
+      json.message ||
+      json.error ||
+      json.error_message ||
+      data?.message ||
+      data?.error ||
+      (rawText ? rawText.slice(0, 220) : '') ||
+      `ProwlPay STK Push failed (HTTP ${res.status})`;
+    const err = new Error(String(errMsg));
+    err.statusCode = res.status >= 400 ? res.status : 502;
+    throw err;
+  }
+
+  return {
+    providerReference,
+    raw: json,
+  };
+}
+
+/**
+ * Poll ProwlPay B2C Wallet Top-Up STK Push status by provider_reference
+ */
+export async function getProwlpayB2cTopupStatus(providerReference) {
+  const apiKey = getProwlpayApiKey();
+  if (!apiKey) {
+    const err = new Error('PROWLPAY_API_KEY is not configured on the server.');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const res = await fetch(
+    `${PROWLPAY_B2C_TOPUP_URL}/status/${encodeURIComponent(String(providerReference))}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+
+  const rawText = await res.text().catch(() => '');
+  let json = {};
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = {};
+  }
+
+  if (!res.ok) {
+    const errMsg =
+      json.message ||
+      json.error ||
+      (rawText ? rawText.slice(0, 200) : '') ||
+      `ProwlPay status check failed (HTTP ${res.status})`;
+    const err = new Error(String(errMsg));
+    err.statusCode = res.status >= 400 ? res.status : 502;
+    throw err;
+  }
+
+  const data = json.data || json;
+  const rawStatus = String(
+    data?.status || json.status || data?.payment_status || 'PENDING'
+  )
+    .trim()
+    .toUpperCase();
+  const mpesaReceipt = String(
+    data?.mpesa_receipt ||
+      data?.mpesa_receipt_number ||
+      data?.receipt_number ||
+      data?.MpesaReceiptNumber ||
+      json.mpesa_receipt ||
+      ''
+  ).trim();
+
+  return {
+    status: rawStatus,
+    mpesaReceipt: mpesaReceipt || null,
+    raw: json,
+  };
 }
 
 /**

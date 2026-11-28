@@ -164,6 +164,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   const [mpesaModalGuest, setMpesaModalGuest] = useState<Guest | null>(null);
   const [mpesaCodeInput, setMpesaCodeInput] = useState('');
   const [stkPayModalOpen, setStkPayModalOpen] = useState(false);
+  const [walletRefreshKey, setWalletRefreshKey] = useState(0);
   const [editingPayout, setEditingPayout] = useState(false);
   const [banks, setBanks] = useState<BankPaybillOption[]>(FALLBACK_KENYAN_BANKS);
   const [draftPayoutType, setDraftPayoutType] = useState<PayoutType>(
@@ -849,6 +850,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
             event={event}
             user={user}
             isHost={isHost}
+            refreshKey={walletRefreshKey}
             onShowToast={onShowToast}
           />
 
@@ -1741,13 +1743,14 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
         />
       )}
 
-      {/* PayHero Kenya M-PESA STK Push Modal */}
+      {/* ProwlPay M-PESA STK Push Modal */}
       <MpesaStkPayModal
         open={stkPayModalOpen}
         event={event}
         user={user}
         onClose={() => setStkPayModalOpen(false)}
         onPaymentConfirmed={(ref) => {
+          setWalletRefreshKey((k) => k + 1);
           onMpesaPaymentConfirmed?.(event.id, ref);
         }}
       />
