@@ -12,6 +12,7 @@ import {
   MonteEvent,
   MpesaType,
   PaymentStatus,
+  PayoutRecord,
   PayoutType,
   PlatformMember,
   PublicInvitePreview,
@@ -113,6 +114,9 @@ interface RawRoom {
   payhero_channel_id?: number | null;
   payout_short_code?: string | null;
   payout_account_number?: string | null;
+  wallet_balance?: number | null;
+  wallet_withdrawn?: number | null;
+  host_mpesa_phone?: string | null;
   activities?: string[];
   main_guests?: MainGuest[];
   sub_events?: SubEvent[];
@@ -223,6 +227,9 @@ function mapRoom(r: RawRoom): MonteEvent {
         : null,
     payoutShortCode: r.payout_short_code || undefined,
     payoutAccountNumber: r.payout_account_number || undefined,
+    walletBalance: Number(r.wallet_balance || 0),
+    walletWithdrawn: Number(r.wallet_withdrawn || 0),
+    hostMpesaPhone: r.host_mpesa_phone || undefined,
     activities: Array.isArray(r.activities) ? r.activities : [],
     mainGuests: Array.isArray(r.main_guests) ? r.main_guests : [],
     subEvents: Array.isArray(r.sub_events) ? r.sub_events : [],
@@ -476,6 +483,111 @@ export async function registerHostPayheroChannelOnApi(payload: {
     return {
       success: false,
       error: err instanceof Error ? err.message : 'Network error registering payout channel',
+    };
+  }
+}
+
+export async function fetchEventPayoutsOnApi(eventId: string): Promise<{
+  success: boolean;
+  walletBalance: number;
+  walletWithdrawn: number;
+  hostMpesaPhone: string;
+  payouts: PayoutRecord[];
+}> {
+  try {
+    const data = await fetchJson<{
+      success: boolean;
+      walletBalance?: number;
+      walletWithdrawn?: number;
+      hostMpesaPhone?: string;
+      payouts?: PayoutRecord[];
+    }>(`/api/events/${encodeURIComponent(eventId)}/payouts`, {}, 12000);
+    return {
+      success: Boolean(data.success),
+      walletBalance: Number(data.walletBalance || 0),
+      walletWithdrawn: Number(data.walletWithdrawn || 0),
+      hostMpesaPhone: data.hostMpesaPhone || '',
+      payouts: Array.isArray(data.payouts) ? data.payouts : [],
+    };
+  } catch {
+    return {
+      success: false,
+      walletBalance: 0,
+      walletWithdrawn: 0,
+      hostMpesaPhone: '',
+      payouts: [],
+    };
+  }
+}
+
+export async function initiateHostWithdrawalOnApi(payload: {
+  eventId: string;
+  phoneNumber: string;
+  accessToken: string;
+}): Promise<{ success: boolean; payout?: PayoutRecord; error?: string }> {
+  try {
+    const res = await fetch(
+      `${API_BASE_URL}/api/events/${encodeURIComponent(payload.eventId)}/withdraw`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${payload.accessToken}`,
+        },
+        body: JSON.stringify({ phoneNumber: payload.phoneNumber }),
+      }
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      payout?: PayoutRecord;
+      error?: string;
+    };
+    if (!res.ok || !json.success || !json.payout) {
+      return {
+        success: false,
+        error: json.error || `Withdrawal failed (HTTP ${res.status})`,
+      };
+    }
+    return { success: true, payout: json.payout };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Network error initiating withdrawal.',
+    };
+  }
+}
+
+export async function fetchPayoutStatusOnApi(payload: {
+  payoutId: string;
+  accessToken: string;
+}): Promise<{ success: boolean; payout?: PayoutRecord; error?: string }> {
+  try {
+    const res = await fetch(
+      `${API_BASE_URL}/api/payouts/${encodeURIComponent(payload.payoutId)}/status`,
+      {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${payload.accessToken}`,
+        },
+      }
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      payout?: PayoutRecord;
+      error?: string;
+    };
+    if (!res.ok || !json.success || !json.payout) {
+      return {
+        success: false,
+        error: json.error || `Status check failed (HTTP ${res.status})`,
+      };
+    }
+    return { success: true, payout: json.payout };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Network error checking payout status.',
     };
   }
 }

@@ -52,6 +52,7 @@ import { uploadFileToStorage } from '../lib/monteService';
 import { ThemeToggle } from './ThemeToggle';
 import { EventChatRoom } from './EventChatRoom';
 import { MpesaStkPayModal } from './MpesaStkPayModal';
+import { RoomWalletCard } from './RoomWalletCard';
 import {
   SPRING_POP,
   SPRING_SNAPPY,
@@ -843,6 +844,14 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
       {/* TAB 1: GUESTS */}
       {activeTab === 'guests' && (
         <div className="space-y-4">
+          {/* Room Wallet + Automatic Host M-PESA Withdrawal Card (ProwlPay B2C) */}
+          <RoomWalletCard
+            event={event}
+            user={user}
+            isHost={isHost}
+            onShowToast={onShowToast}
+          />
+
           {/* Pay via M-PESA Card — Routes directly to host's Bank/Till/Paybill STK channel OR personal M-PESA */}
           {(event.mpesaNumber || event.payoutShortCode || event.costPerPerson > 0) && (
             <div className="rounded-3xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-white to-[#F0F6FF] dark:from-emerald-500/15 dark:via-[#13224A] dark:to-[#0B1A3A] p-4 sm:p-5 space-y-4">

@@ -30,6 +30,23 @@ export interface BankPaybillOption {
   paybill: string;
 }
 
+export type PayoutTransferStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+
+export interface PayoutRecord {
+  id: string;
+  event_id: string;
+  host_user_id: string;
+  amount: number;
+  fee: number;
+  phone_number: string;
+  idempotency_key: string;
+  provider_transfer_id?: string | null;
+  provider_reference?: string | null;
+  status: PayoutTransferStatus;
+  error_message?: string | null;
+  created_at: string;
+}
+
 export type PaymentStatus = 'pending' | 'submitted' | 'confirmed';
 
 export type ExpenseCategory =
@@ -175,6 +192,9 @@ export interface MonteEvent {
   payheroChannelId?: number | null;
   payoutShortCode?: string;
   payoutAccountNumber?: string;
+  walletBalance?: number;
+  walletWithdrawn?: number;
+  hostMpesaPhone?: string;
   expenses?: ExpenseItem[];
   activities?: string[];
   mainGuests?: MainGuest[];

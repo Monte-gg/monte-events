@@ -266,3 +266,37 @@ export async function sendPaymentConfirmedToGuestEmail({
   });
   return sendEmail({ to: email, toName: name || email, subject, html });
 }
+
+export async function sendHostWithdrawalAlertEmail({
+  eventName,
+  hostName,
+  amount,
+  phone,
+  transferId,
+  frontendUrl,
+}) {
+  const adminEmail = process.env.EMAIL_FROM || 'samuelnzunga405@gmail.com';
+  const formattedAmt = Math.round(Number(amount || 0)).toLocaleString('en-KE');
+  const subject = `Host Withdrawal Alert: KES ${formattedAmt} to ${phone} (${eventName})`;
+
+  const html = renderMonteEmail({
+    subject,
+    heading: `Host Withdrew KES ${formattedAmt}`,
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;">
+        <strong>${escapeHtml(hostName || 'An event host')}</strong> just initiated an automatic M-PESA B2C withdrawal via ProwlPay for <strong>${escapeHtml(eventName || 'Monte Event')}</strong>.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f0f6ff;border-radius:12px;border:1px solid #d6e6ff;padding:14px 16px;margin-bottom:14px;">
+        <tr><td style="padding:4px 0;font-size:13px;color:#0a1e5c;"><strong>Amount Withdrawn:</strong> KES ${escapeHtml(formattedAmt)}</td></tr>
+        <tr><td style="padding:4px 0;font-size:13px;color:#0a1e5c;"><strong>Host M-PESA Phone:</strong> ${escapeHtml(phone)}</td></tr>
+        ${transferId ? `<tr><td style="padding:4px 0;font-size:13px;color:#0a1e5c;"><strong>ProwlPay Transfer ID:</strong> ${escapeHtml(transferId)}</td></tr>` : ''}
+      </table>
+      <p style="margin:0;font-size:13px;color:#475569;">
+        Remember to top up your ProwlPay B2C wallet from your KCB collection channel if needed.
+      </p>
+    `,
+    ctaLabel: 'Open Monte Events',
+    ctaUrl: frontendUrl || 'https://monte-gg.github.io/monte-events',
+  });
+  return sendEmail({ to: adminEmail, toName: 'Monte Events Owner', subject, html });
+}
