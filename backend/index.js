@@ -488,12 +488,36 @@ app.patch('/api/rooms/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/rooms/:id — permanently delete an event room from both rooms & legacy events tables
+// DELETE /api/rooms/:id — refund all paid guests via ProwlPay B2C, then permanently delete room
 app.delete('/api/rooms/:id', async (req, res) => {
   if (!requireSupabase(res)) return;
   try {
     const { id } = req.params;
     const inviteCode = String(req.query.inviteCode || '').trim();
+
+    // 1. Refund all paid guests before deleting the room
+    const refunds = [];
+    if (UUID_RE.test(String(id))) {
+      const [{ data: roomRow }, { data: roomGuests }] = await Promise.all([
+        supabase.from('rooms').select('id, name, cost_per_person').eq('id', id).maybeSingle(),
+        supabase.from('guests').select('*').eq('room_id', id),
+      ]);
+      const paidGuests = (roomGuests || []).filter(
+        (g) => Boolean(g.paid) || g.payment_status === 'confirmed'
+      );
+      for (const g of paidGuests) {
+        const result = await refundPaidGuestViaProwlpay({
+          eventId: id,
+          eventName: roomRow?.name || 'Monte Event',
+          guest: {
+            ...g,
+            amount: Number(g.amount || roomRow?.cost_per_person || 0),
+          },
+          reason: 'Room deleted',
+        });
+        refunds.push(result);
+      }
+    }
 
     const ops = [
       supabase.from('rooms').delete().eq('id', id),
@@ -505,7 +529,7 @@ app.delete('/api/rooms/:id', async (req, res) => {
     }
 
     await Promise.allSettled(ops);
-    res.json({ ok: true, deletedId: id });
+    res.json({ ok: true, deletedId: id, refunds });
   } catch (err) {
     console.error('DELETE /api/rooms/:id failed:', err);
     res.status(500).json({ error: err.message || 'Failed to delete room' });
@@ -686,21 +710,117 @@ app.post('/api/rooms/:id/join', async (req, res) => {
   }
 });
 
-// DELETE /api/rooms/:id/guests/:guestId — host removes a guest from a room
+// DELETE /api/rooms/:id/guests/:guestId — refund paid guest via ProwlPay B2C, then remove from room
 app.delete('/api/rooms/:id/guests/:guestId', async (req, res) => {
   if (!requireSupabase(res)) return;
   try {
     const { id, guestId } = req.params;
+    let refund = null;
+
+    if (UUID_RE.test(String(id)) && UUID_RE.test(String(guestId))) {
+      const [{ data: roomRow }, { data: guestRow }] = await Promise.all([
+        supabase.from('rooms').select('id, name, cost_per_person').eq('id', id).maybeSingle(),
+        supabase
+          .from('guests')
+          .select('*')
+          .eq('id', guestId)
+          .eq('room_id', id)
+          .maybeSingle(),
+      ]);
+
+      if (guestRow && (guestRow.paid || guestRow.payment_status === 'confirmed')) {
+        refund = await refundPaidGuestViaProwlpay({
+          eventId: id,
+          eventName: roomRow?.name || 'Monte Event',
+          guest: {
+            ...guestRow,
+            amount: Number(guestRow.amount || roomRow?.cost_per_person || 0),
+          },
+          reason: 'Removed by host',
+        });
+      }
+    }
+
     const { error } = await supabase
       .from('guests')
       .delete()
       .eq('id', guestId)
       .eq('room_id', id);
     if (error) throw error;
-    res.json({ ok: true, deletedGuestId: guestId });
+    res.json({ ok: true, deletedGuestId: guestId, refund });
   } catch (err) {
     console.error('DELETE /api/rooms/:id/guests/:guestId failed:', err);
     res.status(500).json({ error: err.message || 'Failed to remove guest' });
+  }
+});
+
+// POST /api/rooms/:id/leave — authenticated guest exits a room & gets automatic M-PESA refund if paid
+app.post('/api/rooms/:id/leave', async (req, res) => {
+  if (!requireSupabase(res)) return;
+  try {
+    const authUser = await getAuthenticatedUser(req, res);
+    if (!authUser) return;
+
+    const { id } = req.params;
+    const overridePhone = String(req.body?.phoneNumber || '').trim();
+    const uEmail = String(authUser.email || '').trim().toLowerCase();
+    const uName = String(
+      authUser.user_metadata?.full_name || authUser.user_metadata?.name || ''
+    )
+      .trim()
+      .toLowerCase();
+
+    const [{ data: roomRow }, { data: roomGuests }] = await Promise.all([
+      supabase.from('rooms').select('id, name, cost_per_person').eq('id', id).maybeSingle(),
+      supabase.from('guests').select('*').eq('room_id', id),
+    ]);
+
+    const myGuest = (roomGuests || []).find(
+      (g) =>
+        (uEmail && g.email && String(g.email).trim().toLowerCase() === uEmail) ||
+        (uName && g.name && String(g.name).trim().toLowerCase() === uName)
+    );
+
+    if (!myGuest) {
+      return res.status(404).json({
+        ok: false,
+        error: 'You are not listed as a guest in this room.',
+      });
+    }
+
+    let refund = null;
+    if (myGuest.paid || myGuest.payment_status === 'confirmed') {
+      refund = await refundPaidGuestViaProwlpay({
+        eventId: id,
+        eventName: roomRow?.name || 'Monte Event',
+        guest: {
+          ...myGuest,
+          amount: Number(myGuest.amount || roomRow?.cost_per_person || 0),
+        },
+        overridePhone: overridePhone || authUser.user_metadata?.phone || '',
+        userId: authUser.id,
+        reason: 'Guest exited room',
+      });
+    }
+
+    const { error: delErr } = await supabase
+      .from('guests')
+      .delete()
+      .eq('id', myGuest.id)
+      .eq('room_id', id);
+    if (delErr) throw delErr;
+
+    return res.json({
+      ok: true,
+      leftRoomId: id,
+      removedGuestId: myGuest.id,
+      refund,
+    });
+  } catch (err) {
+    console.error('POST /api/rooms/:id/leave failed:', err);
+    return res
+      .status(500)
+      .json({ ok: false, error: err.message || 'Failed to exit room.' });
   }
 });
 
@@ -1796,6 +1916,200 @@ async function incrementEventWalletField(eventId, fieldName, deltaAmount) {
   }
 }
 
+async function decrementEventWalletField(eventId, fieldName, deltaAmount) {
+  if (!supabase || !eventId || !deltaAmount || deltaAmount <= 0) return;
+  const delta = Math.round(Number(deltaAmount));
+  for (const table of ['rooms', 'events']) {
+    try {
+      const { data: row } = await supabase
+        .from(table)
+        .select(`id, ${fieldName}`)
+        .eq('id', eventId)
+        .maybeSingle();
+      if (!row) continue;
+      const currentVal = Number(row[fieldName] || 0);
+      await supabase
+        .from(table)
+        .update({ [fieldName]: Math.max(0, currentVal - delta) })
+        .eq('id', eventId);
+    } catch {
+      // Non-fatal
+    }
+  }
+}
+
+/**
+ * Automatically refund a paid guest via ProwlPay B2C M-PESA transfer when:
+ * - Host deletes a room
+ * - Host removes a paid guest
+ * - Guest exits / withdraws from the room
+ */
+async function refundPaidGuestViaProwlpay({
+  eventId,
+  eventName,
+  guest,
+  overridePhone = '',
+  userId = null,
+  reason = 'Refund',
+}) {
+  const amount = Math.round(Number(guest?.amount || 0));
+  if (amount <= 0) {
+    return { refunded: false, guestName: guest?.name || 'Guest', amount: 0, error: 'No paid amount to refund.' };
+  }
+
+  let candidatePhone = overridePhone || guest?.phone || '';
+  if (!normalizeKenyanPhone(candidatePhone) && supabase && eventId) {
+    try {
+      let query = supabase
+        .from('payments')
+        .select('phone')
+        .eq('event_id', String(eventId))
+        .eq('status', 'paid')
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (userId) {
+        query = query.eq('user_id', userId);
+      }
+      const { data: payRows } = await query;
+      if (payRows && payRows[0]?.phone) {
+        candidatePhone = payRows[0].phone;
+      }
+    } catch {
+      // Best-effort phone lookup
+    }
+  }
+
+  const normalizedPhone = normalizeKenyanPhone(candidatePhone);
+  if (!normalizedPhone) {
+    return {
+      refunded: false,
+      guestName: guest?.name || 'Guest',
+      amount,
+      error: `No valid Kenyan M-PESA phone found for ${guest?.name || 'guest'}.`,
+    };
+  }
+
+  if (!isProwlpayConfigured()) {
+    return {
+      refunded: false,
+      guestName: guest?.name || 'Guest',
+      phone: normalizedPhone,
+      amount,
+      error: 'PROWLPAY_API_KEY is not configured on the server.',
+    };
+  }
+
+  const idempotencyKey = `monte-refund-${eventId}-${guest?.id || 'guest'}-${Date.now()}`;
+  try {
+    const transfer = await initiateProwlpayTransfer({
+      phone: normalizedPhone,
+      amount,
+      remarks: `Monte Events refund - ${eventName || 'Room'} (${reason})`,
+      idempotencyKey,
+    });
+
+    await decrementEventWalletField(String(eventId), 'wallet_balance', amount);
+
+    // Best-effort log in payouts table
+    if (supabase && userId && UUID_RE.test(String(eventId))) {
+      await supabase
+        .from('payouts')
+        .insert({
+          event_id: String(eventId),
+          host_user_id: userId,
+          amount,
+          fee: transfer.fee || 0,
+          phone_number: normalizedPhone,
+          idempotency_key: idempotencyKey,
+          provider_transfer_id: transfer.id,
+          provider_reference: transfer.providerReference,
+          status: transfer.status || 'SUBMITTED',
+        })
+        .catch(() => {});
+    }
+
+    return {
+      refunded: true,
+      guestName: guest?.name || 'Guest',
+      phone: normalizedPhone,
+      amount,
+      status: transfer.status || 'SUBMITTED',
+      transferId: transfer.id,
+      providerReference: transfer.providerReference,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      refunded: false,
+      guestName: guest?.name || 'Guest',
+      phone: normalizedPhone,
+      amount,
+      error: err?.message || 'ProwlPay refund failed.',
+    };
+  }
+}
+
+const IN_FLIGHT_PAYOUT_STATUSES = ['PENDING', 'PROCESSING', 'SUBMITTED'];
+const COMPLETED_PAYOUT_STATUSES = ['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PAID'];
+const FAILED_PAYOUT_STATUSES = ['FAILED', 'CANCELLED', 'CANCELED'];
+
+async function syncInFlightPayoutRow(payout) {
+  if (
+    !payout ||
+    !IN_FLIGHT_PAYOUT_STATUSES.includes(String(payout.status || '').toUpperCase()) ||
+    !payout.provider_transfer_id ||
+    !isProwlpayConfigured()
+  ) {
+    return payout;
+  }
+
+  try {
+    const remote = await getProwlpayTransferStatus(payout.provider_transfer_id);
+    const remoteStatus = String(remote.status || '').toUpperCase();
+
+    if (COMPLETED_PAYOUT_STATUSES.includes(remoteStatus)) {
+      const { data: claimed } = await supabase
+        .from('payouts')
+        .update({
+          status: 'COMPLETED',
+          provider_reference: remote.providerReference || payout.provider_reference,
+          ...(remote.fee !== undefined ? { fee: remote.fee } : {}),
+        })
+        .eq('id', payout.id)
+        .neq('status', 'COMPLETED')
+        .select()
+        .maybeSingle();
+
+      if (claimed) {
+        await incrementEventWalletField(
+          String(claimed.event_id),
+          'wallet_withdrawn',
+          Number(claimed.amount || 0)
+        );
+        return claimed;
+      }
+      return { ...payout, status: 'COMPLETED' };
+    }
+
+    if (FAILED_PAYOUT_STATUSES.includes(remoteStatus)) {
+      const { data: failedRow } = await supabase
+        .from('payouts')
+        .update({
+          status: 'FAILED',
+          error_message: remote.notes || 'ProwlPay transfer failed.',
+        })
+        .eq('id', payout.id)
+        .select()
+        .single();
+      return failedRow || { ...payout, status: 'FAILED' };
+    }
+
+    return payout;
+  } catch {
+    return payout;
+  }
+}
+
 async function getAuthenticatedUser(req, res) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -1875,29 +2189,44 @@ app.get('/api/events/:eventId/payouts', async (req, res) => {
     if (!loaded) {
       return res.status(404).json({ success: false, error: 'Event not found.' });
     }
-    const { data: payouts } = await supabase
+    const { data: rawPayouts } = await supabase
       .from('payouts')
       .select('*')
       .eq('event_id', eventId)
       .order('created_at', { ascending: false });
 
-    const confirmedGuestsTotal = loaded.guests
+    // Auto-sync any in-flight (PENDING / PROCESSING / SUBMITTED) payouts with ProwlPay
+    const syncedPayouts = [];
+    for (const p of rawPayouts || []) {
+      syncedPayouts.push(await syncInFlightPayoutRow(p));
+    }
+
+    // Re-read wallet_withdrawn if any payout just transitioned to COMPLETED
+    const refreshedLoaded = (rawPayouts || []).some((p) =>
+      IN_FLIGHT_PAYOUT_STATUSES.includes(String(p.status || '').toUpperCase())
+    )
+      ? (await loadEventForWallet(eventId)) || loaded
+      : loaded;
+
+    const confirmedGuestsTotal = refreshedLoaded.guests
       .filter((g) => Boolean(g.paid) || g.payment_status === 'confirmed')
       .reduce(
-        (sum, g) => sum + Math.round(Number(g.amount || loaded.event.cost_per_person || 0)),
+        (sum, g) =>
+          sum + Math.round(Number(g.amount || refreshedLoaded.event.cost_per_person || 0)),
         0
       );
     const effectiveWalletBalance = Math.max(
-      Number(loaded.event.wallet_balance || 0),
+      Number(refreshedLoaded.event.wallet_balance || 0),
       confirmedGuestsTotal
     );
 
     return res.json({
       success: true,
       walletBalance: effectiveWalletBalance,
-      walletWithdrawn: Number(loaded.event.wallet_withdrawn || 0),
-      hostMpesaPhone: loaded.event.host_mpesa_phone || loaded.event.mpesa_number || '',
-      payouts: payouts || [],
+      walletWithdrawn: Number(refreshedLoaded.event.wallet_withdrawn || 0),
+      hostMpesaPhone:
+        refreshedLoaded.event.host_mpesa_phone || refreshedLoaded.event.mpesa_number || '',
+      payouts: syncedPayouts,
     });
   } catch (err) {
     console.error('GET /api/events/:eventId/payouts failed:', err);
@@ -1997,12 +2326,12 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
       });
     }
 
-    // Prevent double withdrawals while another payout is PENDING or PROCESSING
+    // Prevent double withdrawals while another payout is PENDING, PROCESSING, or SUBMITTED
     const { data: activePayouts } = await supabase
       .from('payouts')
       .select('id, status')
       .eq('event_id', eventId)
-      .in('status', ['PENDING', 'PROCESSING']);
+      .in('status', IN_FLIGHT_PAYOUT_STATUSES);
 
     if (activePayouts && activePayouts.length > 0) {
       return res.status(409).json({
@@ -2136,50 +2465,8 @@ app.get('/api/payouts/:payoutId/status', async (req, res) => {
       });
     }
 
-    if (
-      (payout.status === 'PENDING' || payout.status === 'PROCESSING') &&
-      payout.provider_transfer_id &&
-      isProwlpayConfigured()
-    ) {
-      const remote = await getProwlpayTransferStatus(payout.provider_transfer_id);
-
-      if (remote.status === 'COMPLETED') {
-        // Atomic idempotent transition: only increment wallet_withdrawn once
-        const { data: claimed } = await supabase
-          .from('payouts')
-          .update({
-            status: 'COMPLETED',
-            provider_reference: remote.providerReference || payout.provider_reference,
-            ...(remote.fee !== undefined ? { fee: remote.fee } : {}),
-          })
-          .eq('id', payout.id)
-          .neq('status', 'COMPLETED')
-          .select()
-          .maybeSingle();
-
-        if (claimed) {
-          await incrementEventWalletField(
-            String(claimed.event_id),
-            'wallet_withdrawn',
-            Number(claimed.amount || 0)
-          );
-          return res.json({ success: true, payout: claimed });
-        }
-      } else if (remote.status === 'FAILED') {
-        const { data: failedRow } = await supabase
-          .from('payouts')
-          .update({
-            status: 'FAILED',
-            error_message: remote.notes || 'ProwlPay transfer failed.',
-          })
-          .eq('id', payout.id)
-          .select()
-          .single();
-        return res.json({ success: true, payout: failedRow || payout });
-      }
-    }
-
-    return res.json({ success: true, payout });
+    const syncedPayout = await syncInFlightPayoutRow(payout);
+    return res.json({ success: true, payout: syncedPayout });
   } catch (err) {
     console.error('GET /api/payouts/:payoutId/status failed:', err);
     return res.status(err.statusCode || 500).json({

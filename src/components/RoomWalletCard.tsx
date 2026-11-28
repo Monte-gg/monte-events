@@ -105,7 +105,10 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
     (targetAmount > 0 && displayWalletBalance >= targetAmount);
 
   const hasActivePayout = payouts.some(
-    (p) => p.status === 'PENDING' || p.status === 'PROCESSING'
+    (p) =>
+      p.status === 'PENDING' ||
+      p.status === 'PROCESSING' ||
+      p.status === 'SUBMITTED'
   );
   const canWithdraw =
     isHost && allGuestsPaid && available > 0 && !withdrawing && !hasActivePayout;

@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Film,
   Image as ImageIcon,
+  LogOut,
   MapPin,
   MessageCircle,
   Mic2,
@@ -68,6 +69,7 @@ interface EventRoomPageProps {
   onBack: () => void;
   onDeleteEvent: (eventId: string) => void;
   onJoinRoom?: (eventId: string) => void;
+  onLeaveRoom?: (eventId: string, refundPhone?: string) => Promise<void>;
   onToggleGuestPaid: (eventId: string, guestId: string) => void;
   onSubmitGuestMpesaCode: (
     eventId: string,
@@ -130,6 +132,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   onBack,
   onDeleteEvent,
   onJoinRoom,
+  onLeaveRoom,
   onToggleGuestPaid,
   onSubmitGuestMpesaCode,
   onAddGuestToEvent,
@@ -160,6 +163,13 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   const [mpesaCodeInput, setMpesaCodeInput] = useState('');
   const [stkPayModalOpen, setStkPayModalOpen] = useState(false);
   const [walletRefreshKey, setWalletRefreshKey] = useState(0);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [leaveRefundPhone, setLeaveRefundPhone] = useState(
+    (user.mpesaNumber && user.mpesaNumber !== 'Not linked' ? user.mpesaNumber : '') ||
+      user.phone ||
+      ''
+  );
+  const [leavingRoom, setLeavingRoom] = useState(false);
   const [editingPayout, setEditingPayout] = useState(false);
   const isPochiManual = event.payoutType === 'pochi_manual';
   const [draftPayoutType, setDraftPayoutType] = useState<PayoutType>(
@@ -544,6 +554,28 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                   Join Room
                 </button>
               )}
+            {onLeaveRoom && currentUserGuest && !isHost && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLeaveRefundPhone(
+                    currentUserGuest.phone ||
+                      (user.mpesaNumber && user.mpesaNumber !== 'Not linked'
+                        ? user.mpesaNumber
+                        : '') ||
+                      user.phone ||
+                      ''
+                  );
+                  setLeaveConfirmOpen(true);
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-500/90 hover:bg-rose-600 border border-white/20 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+              >
+                <LogOut className="h-4 w-4" />
+                {currentUserGuest.paid
+                  ? `Exit Room & Refund ${formatKES(currentUserGuest.amount || event.costPerPerson)}`
+                  : 'Exit Room'}
+              </button>
+            )}
             {onOpenFlyer && (
               <button
                 type="button"
@@ -1657,6 +1689,113 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
           onShowToast={onShowToast}
         />
       )}
+
+      {/* Guest Exit Room & Automatic Refund Confirmation Modal */}
+      {leaveConfirmOpen &&
+        currentUserGuest &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0A1430]/75 backdrop-blur-sm p-4"
+            onClick={() => {
+              if (!leavingRoom) setLeaveConfirmOpen(false);
+            }}
+          >
+            <div
+              className="animate-slide-up w-full max-w-md rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] p-6 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-500">
+                    <LogOut className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#0A1E5C] dark:text-white">
+                      Exit {event.name}?
+                    </h3>
+                    <p className="text-xs text-[#0A1E5C]/60 dark:text-white/60">
+                      {currentUserGuest.paid
+                        ? 'Your payment will be automatically refunded via M-PESA'
+                        : 'You will be removed from the guest list'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={leavingRoom}
+                  onClick={() => setLeaveConfirmOpen(false)}
+                  className="rounded-full p-1.5 text-[#0A1E5C]/60 dark:text-white/60 hover:bg-[#F0F6FF] dark:hover:bg-[#1A2D5E]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {currentUserGuest.paid ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-[#0A1E5C]/80 dark:text-white/80 leading-relaxed">
+                    Your contribution of{' '}
+                    <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
+                      {formatKES(currentUserGuest.amount || event.costPerPerson)}
+                    </span>{' '}
+                    will be refunded straight to your M-PESA number below via ProwlPay B2C.
+                  </p>
+                  <div>
+                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1">
+                      M-PESA Refund Phone Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={leaveRefundPhone}
+                      onChange={(e) => setLeaveRefundPhone(e.target.value)}
+                      placeholder="07XX XXX XXX or 01XX XXX XXX"
+                      className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-3.5 py-2.5 text-sm font-bold text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-[#0A1E5C]/75 dark:text-white/75 leading-relaxed">
+                  Are you sure you want to leave <strong>{event.name}</strong>? You can always rejoin later using the invite link.
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={leavingRoom}
+                  onClick={() => setLeaveConfirmOpen(false)}
+                  className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 px-4 py-2 text-xs font-bold text-[#0A1E5C] dark:text-white"
+                >
+                  Stay in Room
+                </button>
+                <button
+                  type="button"
+                  disabled={leavingRoom || (currentUserGuest.paid && leaveRefundPhone.trim().length < 9)}
+                  onClick={async () => {
+                    if (!onLeaveRoom) return;
+                    setLeavingRoom(true);
+                    try {
+                      await onLeaveRoom(event.id, leaveRefundPhone.trim());
+                      setLeaveConfirmOpen(false);
+                    } finally {
+                      setLeavingRoom(false);
+                    }
+                  }}
+                  className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-5 py-2 text-xs font-extrabold text-white shadow-sm transition"
+                >
+                  {leavingRoom
+                    ? currentUserGuest.paid
+                      ? 'Refunding & Exiting…'
+                      : 'Exiting…'
+                    : currentUserGuest.paid
+                    ? `Exit & Refund ${formatKES(currentUserGuest.amount || event.costPerPerson)}`
+                    : 'Yes, Exit Room'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* ProwlPay M-PESA STK Push Modal */}
       <MpesaStkPayModal

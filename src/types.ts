@@ -25,7 +25,12 @@ export type MpesaType = 'phone' | 'till' | 'paybill' | 'pochi';
 
 export type PayoutType = 'room_wallet' | 'pochi_manual';
 
-export type PayoutTransferStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+export type PayoutTransferStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SUBMITTED'
+  | 'COMPLETED'
+  | 'FAILED';
 
 export interface PayoutRecord {
   id: string;

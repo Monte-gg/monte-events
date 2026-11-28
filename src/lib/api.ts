@@ -340,22 +340,40 @@ export async function createRoomOnApi(
   }
 }
 
+export interface RefundResult {
+  refunded: boolean;
+  guestName?: string;
+  phone?: string;
+  amount?: number;
+  status?: string;
+  transferId?: string;
+  error?: string | null;
+}
+
 export async function deleteRoomOnApi(
   roomId: string,
   inviteCode?: string
-): Promise<boolean> {
+): Promise<{ ok: boolean; refunds?: RefundResult[] }> {
   const qs = inviteCode ? `?inviteCode=${encodeURIComponent(inviteCode)}` : '';
   const path = `/api/rooms/${encodeURIComponent(roomId)}${qs}`;
   try {
-    await fetchJson(path, { method: 'DELETE' }, 25000);
-    return true;
+    const data = await fetchJson<{ ok?: boolean; refunds?: RefundResult[] }>(
+      path,
+      { method: 'DELETE' },
+      25000
+    );
+    return { ok: true, refunds: data.refunds || [] };
   } catch {
     // One automatic retry in case Render dyno was waking from cold start
     try {
-      await fetchJson(path, { method: 'DELETE' }, 25000);
-      return true;
+      const data = await fetchJson<{ ok?: boolean; refunds?: RefundResult[] }>(
+        path,
+        { method: 'DELETE' },
+        25000
+      );
+      return { ok: true, refunds: data.refunds || [] };
     } catch {
-      return false;
+      return { ok: false, refunds: [] };
     }
   }
 }
@@ -548,17 +566,67 @@ export async function addGuestOnApi(
 export async function removeGuestOnApi(
   roomId: string,
   guestId: string
-): Promise<boolean> {
+): Promise<{ ok: boolean; refund?: RefundResult | null }> {
   try {
-    await fetchJson(
+    const data = await fetchJson<{ ok?: boolean; refund?: RefundResult | null }>(
       `/api/rooms/${encodeURIComponent(roomId)}/guests/${encodeURIComponent(
         guestId
       )}`,
-      { method: 'DELETE' }
+      { method: 'DELETE' },
+      20000
     );
-    return true;
+    return { ok: true, refund: data.refund || null };
   } catch {
-    return false;
+    return { ok: false, refund: null };
+  }
+}
+
+export async function leaveRoomOnApi(payload: {
+  roomId: string;
+  accessToken: string;
+  phoneNumber?: string;
+}): Promise<{
+  ok: boolean;
+  removedGuestId?: string;
+  refund?: RefundResult | null;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(
+      `${API_BASE_URL}/api/rooms/${encodeURIComponent(payload.roomId)}/leave`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${payload.accessToken}`,
+        },
+        body: JSON.stringify({
+          phoneNumber: payload.phoneNumber || '',
+        }),
+      }
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      removedGuestId?: string;
+      refund?: RefundResult | null;
+      error?: string;
+    };
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        error: json.error || `Could not exit room (HTTP ${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      removedGuestId: json.removedGuestId,
+      refund: json.refund || null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Network error exiting room.',
+    };
   }
 }
 

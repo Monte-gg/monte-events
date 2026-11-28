@@ -18,6 +18,7 @@ import {
   fetchRoomMessagesFromApi,
   fetchRoomsFromApi,
   joinRoomOnApi,
+  leaveRoomOnApi,
   removeGuestOnApi,
   sendRoomMessageOnApi,
   sendWelcomeEmailOnApi,
@@ -1462,10 +1463,19 @@ function MonteAppContent() {
     if (activeChatEventId === eventId) {
       setActiveChatEventId(null);
     }
-    // Delete directly in Supabase (~100ms) AND via Render service-role API (with retry) in parallel
-    void deleteRoomDirectlyInSupabase(eventId, target?.inviteCode);
-    void deleteRoomOnApi(eventId, target?.inviteCode);
-    void deleteEventInSupabase(eventId);
+    // Delete via Render API first (automatically refunds all paid guests via ProwlPay B2C), then Supabase cleanup
+    void deleteRoomOnApi(eventId, target?.inviteCode).then((res) => {
+      const refundedList = (res.refunds || []).filter((r) => r.refunded);
+      if (refundedList.length > 0) {
+        const totalRefunded = refundedList.reduce((s, r) => s + Number(r.amount || 0), 0);
+        showToast(
+          `Refunded KES ${totalRefunded.toLocaleString()} to ${refundedList.length} paid guest${refundedList.length === 1 ? '' : 's'} via M-PESA!`,
+          'success'
+        );
+      }
+      void deleteRoomDirectlyInSupabase(eventId, target?.inviteCode);
+      void deleteEventInSupabase(eventId);
+    });
     showToast(
       target ? `Deleted room "${target.name}"` : 'Room deleted',
       'info'
@@ -1780,6 +1790,7 @@ function MonteAppContent() {
       showToast('Only the room host can remove guests.', 'info');
       return;
     }
+    const removedGuest = targetEvent?.guests.find((g) => g.id === guestId);
     setEvents((prev) =>
       prev.map((ev) =>
         ev.id === eventId
@@ -1787,8 +1798,72 @@ function MonteAppContent() {
           : ev
       )
     );
-    void removeGuestOnApi(eventId, guestId);
-    showToast('Guest removed from room', 'info');
+    void removeGuestOnApi(eventId, guestId).then((res) => {
+      if (res.refund?.refunded) {
+        showToast(
+          `Refunded KES ${Number(res.refund.amount || 0).toLocaleString()} to ${removedGuest?.name || 'guest'} via M-PESA!`,
+          'success'
+        );
+      } else if (removedGuest?.paid && res.refund?.error) {
+        showToast(`Guest removed (refund note: ${res.refund.error})`, 'info');
+      }
+    });
+    showToast(
+      removedGuest?.paid
+        ? `Removing ${removedGuest.name} & refunding KES ${removedGuest.amount.toLocaleString()} to M-PESA…`
+        : 'Guest removed from room',
+      'info'
+    );
+  };
+
+  const handleLeaveRoom = async (eventId: string, refundPhone?: string) => {
+    if (isGuestMode) return;
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      showToast('Please sign in again to exit the room.', 'info');
+      return;
+    }
+    const targetRoom = events.find((e) => e.id === eventId);
+    const res = await leaveRoomOnApi({
+      roomId: eventId,
+      accessToken,
+      phoneNumber: refundPhone,
+    });
+    if (!res.ok) {
+      showToast(res.error || 'Could not exit room right now.', 'info');
+      return;
+    }
+    setEvents((prev) =>
+      prev.map((ev) =>
+        ev.id === eventId
+          ? {
+              ...ev,
+              guests: ev.guests.filter(
+                (g) =>
+                  g.id !== res.removedGuestId &&
+                  !(user.email && g.email && g.email.toLowerCase() === user.email.toLowerCase())
+              ),
+            }
+          : ev
+      )
+    );
+    if (res.refund?.refunded) {
+      pushNotification({
+        title: `Refund Sent — ${targetRoom?.name || 'Monte Event'}`,
+        body: `KES ${Number(res.refund.amount || 0).toLocaleString()} has been refunded straight to ${res.refund.phone} via M-PESA.`,
+        channelId: 'monte-payments',
+      });
+      showToast(
+        `Exited room! KES ${Number(res.refund.amount || 0).toLocaleString()} refunded straight to ${res.refund.phone}.`,
+        'success'
+      );
+    } else if (res.refund?.error) {
+      showToast(`Exited room (refund note: ${res.refund.error})`, 'info');
+    } else {
+      showToast(`You exited "${targetRoom?.name || 'the room'}".`, 'info');
+    }
+    handleGoBack();
   };
 
   const handleToggleOnlineMode = useCallback(async () => {
@@ -2314,6 +2389,7 @@ function MonteAppContent() {
               onBack={handleGoBack}
               onDeleteEvent={handleDeleteEvent}
               onJoinRoom={handleJoinRoom}
+              onLeaveRoom={handleLeaveRoom}
               onToggleGuestPaid={handleToggleGuestPaid}
               onSubmitGuestMpesaCode={handleSubmitGuestMpesaCode}
               onAddGuestToEvent={handleAddGuestToEvent}
