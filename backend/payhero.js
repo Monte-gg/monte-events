@@ -88,7 +88,65 @@ export async function fetchPayheroBankPaybills() {
 }
 
 /**
+ * Look up an already-registered active PayHero payment channel matching shortCode (+ accountNumber)
+ */
+export async function findExistingPayheroChannel({
+  channelType,
+  shortCode,
+  accountNumber = '',
+}) {
+  const authHeader = getPayheroAuthHeader();
+  if (!authHeader) return null;
+
+  const targetShort = String(shortCode || '').replace(/\D/g, '');
+  const targetAcc = String(accountNumber || '').trim().toLowerCase();
+  if (!targetShort) return null;
+
+  try {
+    const res = await fetch(`${PAYHERO_CHANNELS_URL}?is_active=true`, {
+      method: 'GET',
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+      },
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    const list = Array.isArray(json)
+      ? json
+      : Array.isArray(json?.payment_channels)
+      ? json.payment_channels
+      : Array.isArray(json?.data)
+      ? json.data
+      : [];
+
+    const match = list.find((ch) => {
+      const chShort = String(ch.short_code || '').replace(/\D/g, '');
+      const chAcc = String(ch.account_number || '').trim().toLowerCase();
+      if (chShort !== targetShort) return false;
+      if (channelType === 'till') return true;
+      return chAcc === targetAcc;
+    });
+
+    if (!match) return null;
+    const id = Number.parseInt(String(match.id ?? match.channel_id ?? ''), 10);
+    if (!Number.isFinite(id) || id <= 0) return null;
+
+    return {
+      channelId: id,
+      shortCode: targetShort,
+      accountNumber: String(accountNumber || '').trim(),
+      reused: true,
+      raw: match,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Dynamically register a host's Bank, M-PESA Till, or M-PESA Paybill channel on PayHero v2
+ * (or reuse an existing active channel with the same short_code + account_number)
  */
 export async function registerPayheroHostChannel({
   channelType,
@@ -101,13 +159,6 @@ export async function registerPayheroHostChannel({
 
   if (!authHeader) {
     const err = new Error('PayHero is not configured on the server (missing PAYHERO_AUTH_TOKEN).');
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!accountId) {
-    const err = new Error(
-      'PayHero account ID is not configured on the server (missing PAYHERO_ACCOUNT_ID).'
-    );
     err.statusCode = 503;
     throw err;
   }
@@ -126,6 +177,25 @@ export async function registerPayheroHostChannel({
     throw err;
   }
 
+  // 1. Reuse existing active PayHero channel if this bank/till/paybill is already registered
+  const existing = await findExistingPayheroChannel({
+    channelType,
+    shortCode: String(numericShortCode),
+    accountNumber,
+  });
+  if (existing) {
+    return existing;
+  }
+
+  if (!accountId) {
+    const err = new Error(
+      'PayHero account ID is not configured on the server (missing PAYHERO_ACCOUNT_ID).'
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+
+  // 2. Register new channel on PayHero v2
   const res = await fetch(PAYHERO_CHANNELS_URL, {
     method: 'POST',
     headers: {
@@ -141,13 +211,22 @@ export async function registerPayheroHostChannel({
     }),
   });
 
-  const json = await res.json().catch(() => ({}));
+  const rawText = await res.text().catch(() => '');
+  let json = {};
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = {};
+  }
+
   if (!res.ok || json.success === false) {
     const errMsg =
       json.error_message ||
       json.message ||
       json.error ||
       json.detail ||
+      (json.errors ? JSON.stringify(json.errors) : '') ||
+      (rawText ? rawText.slice(0, 220) : '') ||
       `PayHero channel registration failed (${res.status})`;
     const err = new Error(String(errMsg));
     err.statusCode = res.status >= 400 ? res.status : 502;
