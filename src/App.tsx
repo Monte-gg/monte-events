@@ -18,7 +18,6 @@ import {
   fetchRoomMessagesFromApi,
   fetchRoomsFromApi,
   joinRoomOnApi,
-  registerHostPayheroChannelOnApi,
   removeGuestOnApi,
   sendRoomMessageOnApi,
   sendWelcomeEmailOnApi,
@@ -1331,36 +1330,6 @@ function MonteAppContent() {
         ...welcomeMsg,
         eventId: mergedRoom.id,
       });
-
-      // Dynamically register the host's Bank / Till / Paybill channel on PayHero if not assigned yet
-      if (
-        !mergedRoom.payheroChannelId &&
-        mergedRoom.payoutType &&
-        ['bank', 'till', 'paybill'].includes(mergedRoom.payoutType) &&
-        mergedRoom.payoutShortCode
-      ) {
-        const reg = await registerHostPayheroChannelOnApi({
-          eventId: mergedRoom.id,
-          payoutType: mergedRoom.payoutType as 'bank' | 'till' | 'paybill',
-          shortCode: mergedRoom.payoutShortCode,
-          accountNumber: mergedRoom.payoutAccountNumber || '',
-          eventTitle: mergedRoom.name,
-          hostName: mergedRoom.createdBy,
-        });
-        if (reg.success && reg.channelId) {
-          setEvents((prev) =>
-            prev.map((ev) =>
-              ev.id === mergedRoom.id
-                ? { ...ev, payheroChannelId: reg.channelId }
-                : ev
-            )
-          );
-          showToast(
-            'Direct M-PESA STK Push channel activated for your payout account!',
-            'success'
-          );
-        }
-      }
     });
     setActiveEventId(newEvent.id);
     setActiveEventTab('guests');
@@ -1407,16 +1376,13 @@ function MonteAppContent() {
       mpesaAccount?: string;
       mpesaName?: string;
       payoutType?: PayoutType;
-      payheroChannelId?: number | null;
-      payoutShortCode?: string;
-      payoutAccountNumber?: string;
+      hostMpesaPhone?: string;
     }
   ) => {
     if (isGuestMode) {
       promptGuestToSignUp('Sign in to edit room settings.');
       return;
     }
-    const targetRoom = events.find((e) => e.id === eventId);
     setEvents((prev) =>
       prev.map((ev) =>
         ev.id === eventId
@@ -1438,54 +1404,19 @@ function MonteAppContent() {
                 : {}),
               ...(updates.mpesaName !== undefined ? { mpesaName: updates.mpesaName } : {}),
               ...(updates.payoutType !== undefined ? { payoutType: updates.payoutType } : {}),
-              ...(updates.payheroChannelId !== undefined
-                ? { payheroChannelId: updates.payheroChannelId }
-                : {}),
-              ...(updates.payoutShortCode !== undefined
-                ? { payoutShortCode: updates.payoutShortCode }
-                : {}),
-              ...(updates.payoutAccountNumber !== undefined
-                ? { payoutAccountNumber: updates.payoutAccountNumber }
+              ...(updates.hostMpesaPhone !== undefined
+                ? { hostMpesaPhone: updates.hostMpesaPhone }
                 : {}),
             }
           : ev
       )
     );
     void updateRoomOnApi(eventId, updates);
-
-    if (
-      updates.payoutType &&
-      ['bank', 'till', 'paybill'].includes(updates.payoutType) &&
-      updates.payoutShortCode
-    ) {
-      void registerHostPayheroChannelOnApi({
-        eventId,
-        payoutType: updates.payoutType as 'bank' | 'till' | 'paybill',
-        shortCode: updates.payoutShortCode,
-        accountNumber: updates.payoutAccountNumber || '',
-        eventTitle: targetRoom?.name || 'Monte Event',
-        hostName: targetRoom?.createdBy || user.name,
-      }).then((reg) => {
-        if (reg.success && reg.channelId) {
-          setEvents((prev) =>
-            prev.map((ev) =>
-              ev.id === eventId ? { ...ev, payheroChannelId: reg.channelId } : ev
-            )
-          );
-          showToast('Host payout channel linked! Instant STK Push is now live.', 'success');
-        } else {
-          showToast(
-            reg.error || 'Payout details saved. Configure PAYHERO_ACCOUNT_ID on Render to enable STK Push.',
-            'info'
-          );
-        }
-      });
-      return;
-    }
-
     showToast(
-      updates.payoutType === 'personal_mpesa'
-        ? 'Updated to direct personal M-PESA Send Money!'
+      updates.payoutType === 'pochi_manual'
+        ? 'Updated to Pochi la Biashara (Manual · Zero Fee)!'
+        : updates.payoutType === 'room_wallet'
+        ? 'Updated to M-PESA Instant (Room Wallet)!'
         : 'Room settings updated!'
     );
   };

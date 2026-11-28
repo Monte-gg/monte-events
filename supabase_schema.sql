@@ -3,25 +3,27 @@
 
 -- 1. Add host payout & Room Wallet columns to public.events
 ALTER TABLE IF EXISTS public.events
-  ADD COLUMN IF NOT EXISTS payout_type TEXT
-    CHECK (payout_type IN ('bank', 'till', 'paybill', 'personal_mpesa')),
-  ADD COLUMN IF NOT EXISTS payhero_channel_id INTEGER,
-  ADD COLUMN IF NOT EXISTS payout_short_code TEXT,
-  ADD COLUMN IF NOT EXISTS payout_account_number TEXT,
+  ADD COLUMN IF NOT EXISTS payout_type TEXT DEFAULT 'room_wallet',
   ADD COLUMN IF NOT EXISTS wallet_balance INTEGER DEFAULT 0,
   ADD COLUMN IF NOT EXISTS wallet_withdrawn INTEGER DEFAULT 0,
   ADD COLUMN IF NOT EXISTS host_mpesa_phone TEXT;
 
+ALTER TABLE IF EXISTS public.events DROP CONSTRAINT IF EXISTS events_payout_type_check;
+ALTER TABLE IF EXISTS public.events
+  ADD CONSTRAINT events_payout_type_check
+  CHECK (payout_type IS NULL OR payout_type IN ('room_wallet', 'pochi_manual', 'bank', 'till', 'paybill', 'personal_mpesa'));
+
 -- 2. Add matching host payout & Room Wallet columns to public.rooms
 ALTER TABLE IF EXISTS public.rooms
-  ADD COLUMN IF NOT EXISTS payout_type TEXT
-    CHECK (payout_type IN ('bank', 'till', 'paybill', 'personal_mpesa')),
-  ADD COLUMN IF NOT EXISTS payhero_channel_id INTEGER,
-  ADD COLUMN IF NOT EXISTS payout_short_code TEXT,
-  ADD COLUMN IF NOT EXISTS payout_account_number TEXT,
+  ADD COLUMN IF NOT EXISTS payout_type TEXT DEFAULT 'room_wallet',
   ADD COLUMN IF NOT EXISTS wallet_balance INTEGER DEFAULT 0,
   ADD COLUMN IF NOT EXISTS wallet_withdrawn INTEGER DEFAULT 0,
   ADD COLUMN IF NOT EXISTS host_mpesa_phone TEXT;
+
+ALTER TABLE IF EXISTS public.rooms DROP CONSTRAINT IF EXISTS rooms_payout_type_check;
+ALTER TABLE IF EXISTS public.rooms
+  ADD CONSTRAINT rooms_payout_type_check
+  CHECK (payout_type IS NULL OR payout_type IN ('room_wallet', 'pochi_manual', 'bank', 'till', 'paybill', 'personal_mpesa'));
 
 -- 3. Helpful indexes for PayHero channel lookups
 CREATE INDEX IF NOT EXISTS idx_events_payhero_channel_id ON public.events (payhero_channel_id);

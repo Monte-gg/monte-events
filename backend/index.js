@@ -311,10 +311,8 @@ app.post('/api/rooms', async (req, res) => {
       mpesa_number = null,
       mpesa_account = null,
       mpesa_name = null,
-      payout_type = null,
-      payhero_channel_id = null,
-      payout_short_code = null,
-      payout_account_number = null,
+      payout_type = 'room_wallet',
+      host_mpesa_phone = null,
       activities = [],
       main_guests = [],
       sub_events = [],
@@ -346,29 +344,6 @@ app.post('/api/rooms', async (req, res) => {
       created_by,
     };
 
-    let resolvedChannelId =
-      payhero_channel_id && Number(payhero_channel_id) > 0
-        ? Number(payhero_channel_id)
-        : null;
-
-    if (
-      !resolvedChannelId &&
-      ['bank', 'till', 'paybill'].includes(String(payout_type || '')) &&
-      payout_short_code
-    ) {
-      try {
-        const reg = await registerPayheroHostChannel({
-          channelType: payout_type,
-          shortCode: payout_short_code,
-          accountNumber: payout_account_number || '',
-          description: `${name} - ${created_by || 'Monte Host'}`,
-        });
-        resolvedChannelId = reg.channelId;
-      } catch (regErr) {
-        console.warn('[payhero] Auto host channel registration warning:', regErr?.message);
-      }
-    }
-
     const fullPayload = {
       ...basePayload,
       ...(mpesa_type ? { mpesa_type } : {}),
@@ -376,11 +351,7 @@ app.post('/api/rooms', async (req, res) => {
       ...(mpesa_account ? { mpesa_account } : {}),
       ...(mpesa_name ? { mpesa_name } : {}),
       ...(payout_type ? { payout_type } : {}),
-      ...(resolvedChannelId ? { payhero_channel_id: resolvedChannelId } : {}),
-      ...(payout_short_code ? { payout_short_code: String(payout_short_code) } : {}),
-      ...(payout_account_number
-        ? { payout_account_number: String(payout_account_number) }
-        : {}),
+      ...(host_mpesa_phone ? { host_mpesa_phone } : {}),
       ...(host_email ? { host_email } : {}),
       ...(Array.isArray(activities) && activities.length > 0 ? { activities } : {}),
       ...(Array.isArray(main_guests) && main_guests.length > 0 ? { main_guests } : {}),

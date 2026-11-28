@@ -697,11 +697,7 @@ export async function createRoomDirectlyInSupabase(
       ...(event.mpesaAccount ? { mpesa_account: event.mpesaAccount } : {}),
       ...(event.mpesaName ? { mpesa_name: event.mpesaName } : {}),
       ...(event.payoutType ? { payout_type: event.payoutType } : {}),
-      ...(event.payheroChannelId ? { payhero_channel_id: event.payheroChannelId } : {}),
-      ...(event.payoutShortCode ? { payout_short_code: event.payoutShortCode } : {}),
-      ...(event.payoutAccountNumber
-        ? { payout_account_number: event.payoutAccountNumber }
-        : {}),
+      ...(event.hostMpesaPhone ? { host_mpesa_phone: event.hostMpesaPhone } : {}),
       ...(event.activities && event.activities.length > 0
         ? { activities: event.activities }
         : {}),

@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
-  Building2,
   Calendar,
   CalendarPlus,
   Check,
@@ -34,7 +33,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  BankPaybillOption,
   ChatMessage,
   EventRoomTab,
   ExpenseCategory,
@@ -45,7 +43,6 @@ import {
   PayoutType,
   UserProfile,
 } from '../types';
-import { FALLBACK_KENYAN_BANKS, fetchKenyanBanksFromApi } from '../lib/api';
 import { formatDateShort, formatKES } from '../data/sampleData';
 import { motion } from 'motion/react';
 import { uploadFileToStorage } from '../lib/monteService';
@@ -100,9 +97,7 @@ interface EventRoomPageProps {
       mpesaAccount?: string;
       mpesaName?: string;
       payoutType?: PayoutType;
-      payheroChannelId?: number | null;
-      payoutShortCode?: string;
-      payoutAccountNumber?: string;
+      hostMpesaPhone?: string;
     }
   ) => void;
   onUploadMedia: (eventId: string, items: MediaItem[]) => void;
@@ -166,85 +161,32 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   const [stkPayModalOpen, setStkPayModalOpen] = useState(false);
   const [walletRefreshKey, setWalletRefreshKey] = useState(0);
   const [editingPayout, setEditingPayout] = useState(false);
-  const [banks, setBanks] = useState<BankPaybillOption[]>(FALLBACK_KENYAN_BANKS);
+  const isPochiManual = event.payoutType === 'pochi_manual';
   const [draftPayoutType, setDraftPayoutType] = useState<PayoutType>(
-    event.payoutType ||
-      (event.mpesaType === 'till'
-        ? 'till'
-        : event.mpesaType === 'paybill'
-        ? 'paybill'
-        : 'personal_mpesa')
+    isPochiManual ? 'pochi_manual' : 'room_wallet'
   );
-  const [draftBankPaybill, setDraftBankPaybill] = useState(
-    event.payoutType === 'bank' && event.payoutShortCode
-      ? event.payoutShortCode
-      : '522522'
-  );
-  const [draftShortCode, setDraftShortCode] = useState(event.payoutShortCode || '');
-  const [draftAccountNumber, setDraftAccountNumber] = useState(
-    event.payoutAccountNumber || event.mpesaAccount || ''
-  );
-  const [draftPersonalPhone, setDraftPersonalPhone] = useState(
-    event.payoutType === 'personal_mpesa' || !event.payoutType
-      ? event.mpesaNumber || ''
-      : ''
+  const [draftPayoutPhone, setDraftPayoutPhone] = useState(
+    event.hostMpesaPhone || event.mpesaNumber || ''
   );
   const [draftPayoutName, setDraftPayoutName] = useState(
     event.mpesaName || event.createdBy
   );
 
-  useEffect(() => {
-    if (!editingPayout) return;
-    void fetchKenyanBanksFromApi().then((list) => {
-      if (list.length > 0) setBanks(list);
-    });
-  }, [editingPayout]);
-
   const handleSavePayout = (e: React.FormEvent) => {
     e.preventDefault();
     if (!onUpdateRoom) return;
-    const selectedBank = banks.find((b) => b.paybill === draftBankPaybill);
-    const resolvedShortCode =
-      draftPayoutType === 'bank'
-        ? draftBankPaybill
-        : draftPayoutType === 'till' || draftPayoutType === 'paybill'
-        ? draftShortCode.trim()
-        : '';
-    const resolvedAccountNumber =
-      draftPayoutType === 'bank' || draftPayoutType === 'paybill'
-        ? draftAccountNumber.trim()
-        : '';
-
-    if (draftPayoutType !== 'personal_mpesa' && !resolvedShortCode) {
-      onShowToast('Please enter a valid Bank, Till, or Paybill number.');
-      return;
-    }
-    if (draftPayoutType === 'personal_mpesa' && !draftPersonalPhone.trim()) {
-      onShowToast('Please enter your M-PESA phone number.');
+    const cleanPhone = draftPayoutPhone.trim();
+    if (!cleanPhone) {
+      onShowToast('Please enter a valid M-PESA phone number (07... / 01...).');
       return;
     }
 
     onUpdateRoom(event.id, {
       payoutType: draftPayoutType,
-      payoutShortCode: resolvedShortCode || undefined,
-      payoutAccountNumber: resolvedAccountNumber || undefined,
-      payheroChannelId: draftPayoutType === 'personal_mpesa' ? null : undefined,
-      mpesaType:
-        draftPayoutType === 'till'
-          ? 'till'
-          : draftPayoutType === 'paybill' || draftPayoutType === 'bank'
-          ? 'paybill'
-          : 'phone',
-      mpesaNumber:
-        draftPayoutType === 'personal_mpesa'
-          ? draftPersonalPhone.trim()
-          : resolvedShortCode,
-      mpesaAccount: resolvedAccountNumber || undefined,
-      mpesaName:
-        draftPayoutName.trim() ||
-        (draftPayoutType === 'bank' && selectedBank
-          ? selectedBank.name
-          : event.createdBy),
+      hostMpesaPhone: cleanPhone,
+      mpesaType: draftPayoutType === 'pochi_manual' ? 'pochi' : 'phone',
+      mpesaNumber: cleanPhone,
+      mpesaName: draftPayoutName.trim() || event.createdBy,
     });
     setEditingPayout(false);
   };
@@ -845,38 +787,31 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
       {/* TAB 1: GUESTS */}
       {activeTab === 'guests' && (
         <div className="space-y-4">
-          {/* Room Wallet + Automatic Host M-PESA Withdrawal Card (ProwlPay B2C) */}
-          <RoomWalletCard
-            event={event}
-            user={user}
-            isHost={isHost}
-            refreshKey={walletRefreshKey}
-            onShowToast={onShowToast}
-          />
+          {/* Room Wallet + Automatic Host M-PESA Withdrawal Card (shown for room_wallet / default) */}
+          {!isPochiManual && (
+            <RoomWalletCard
+              event={event}
+              user={user}
+              isHost={isHost}
+              refreshKey={walletRefreshKey}
+              onShowToast={onShowToast}
+            />
+          )}
 
-          {/* Pay via M-PESA Card — Routes directly to host's Bank/Till/Paybill STK channel OR personal M-PESA */}
-          {(event.mpesaNumber || event.payoutShortCode || event.costPerPerson > 0) && (
+          {/* Pay via M-PESA Card — Instant ProwlPay STK Push (room_wallet) OR Manual Pochi la Biashara (pochi_manual) */}
+          {(event.mpesaNumber || event.hostMpesaPhone || event.costPerPerson > 0) && (
             <div className="rounded-3xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-white to-[#F0F6FF] dark:from-emerald-500/15 dark:via-[#13224A] dark:to-[#0B1A3A] p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3.5 min-w-0">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500 text-white shadow-sm">
-                    {event.payoutType === 'bank' ? (
-                      <Building2 className="h-5 w-5" />
-                    ) : (
-                      <Smartphone className="h-5 w-5" />
-                    )}
+                    <Smartphone className="h-5 w-5" />
                   </span>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                        Pay via M-PESA ·{' '}
-                        {event.payoutType === 'bank'
-                          ? 'Host Bank Account'
-                          : event.payoutType === 'till' || event.mpesaType === 'till'
-                          ? 'Host M-PESA Till'
-                          : event.payoutType === 'paybill' || event.mpesaType === 'paybill'
-                          ? 'Host M-PESA Paybill'
-                          : 'Direct Send Money'}
+                        {isPochiManual
+                          ? 'Lipa na M-PESA · Pochi la Biashara (Zero Fee)'
+                          : 'Pay via M-PESA · Instant Room Wallet'}
                       </span>
                       {isHost && onUpdateRoom && (
                         <button
@@ -893,10 +828,10 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     <div className="mt-1 flex items-center gap-2 flex-wrap">
                       <p className="text-lg sm:text-xl font-extrabold font-mono text-[#0A1E5C] dark:text-white tracking-wide">
                         {event.mpesaNumber ||
-                          event.payoutShortCode ||
+                          event.hostMpesaPhone ||
                           `M-PESA • ${formatKES(event.costPerPerson)}`}
                       </p>
-                      {(event.mpesaNumber || event.payoutShortCode) && (
+                      {(event.mpesaNumber || event.hostMpesaPhone) && (
                         <button
                           type="button"
                           onClick={handleCopyMpesa}
@@ -917,9 +852,6 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     </div>
 
                     <p className="text-xs text-[#0A1E5C]/70 dark:text-white/70 mt-0.5">
-                      {event.payoutAccountNumber || event.mpesaAccount
-                        ? `Account: ${event.payoutAccountNumber || event.mpesaAccount} • `
-                        : ''}
                       {event.mpesaName
                         ? `Recipient: ${event.mpesaName} • `
                         : `Host: ${event.createdBy} • `}
@@ -936,7 +868,9 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                         ? `✓ Payment Verified${currentUserGuest.mpesaCode ? ` (${currentUserGuest.mpesaCode})` : ''} — You are officially In the Event!`
                         : currentUserGuest?.paymentStatus === 'submitted'
                         ? `⏳ Payment proof submitted — waiting for ${event.createdBy} to verify.`
-                        : 'Pay instantly via M-PESA STK Push, or send directly & paste your M-PESA code, SMS message, or bank statement reference.'}
+                        : isPochiManual
+                        ? 'Go to Lipa na M-PESA → Pochi la Biashara, pay the number above (zero service fee), then tap "I\'ve Paid (Paste M-PESA Code)".'
+                        : 'Pay instantly via M-PESA STK Push (ProwlPay Room Wallet), or paste your M-PESA code / SMS / bank reference.'}
                     </p>
                   </div>
                 </div>
@@ -960,24 +894,26 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     </span>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (user.memberSince === 'Preview Mode') {
-                            onPromptGuestPay?.();
-                            return;
-                          }
-                          if (!currentUserGuest) {
-                            onShowToast('Please join this room first before paying.');
-                            return;
-                          }
-                          setStkPayModalOpen(true);
-                        }}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 px-5 py-3 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
-                      >
-                        <Smartphone className="h-4 w-4" />
-                        Pay {formatKES(event.costPerPerson)}
-                      </button>
+                      {!isPochiManual && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (user.memberSince === 'Preview Mode') {
+                              onPromptGuestPay?.();
+                              return;
+                            }
+                            if (!currentUserGuest) {
+                              onShowToast('Please join this room first before paying.');
+                              return;
+                            }
+                            setStkPayModalOpen(true);
+                          }}
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 px-5 py-3 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+                        >
+                          <Smartphone className="h-4 w-4" />
+                          Pay {formatKES(event.costPerPerson)}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -992,11 +928,19 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                           setMpesaCodeInput(currentUserGuest.mpesaCode || '');
                           setMpesaModalGuest(currentUserGuest);
                         }}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#0B1A3A] hover:border-[#1A6BFF] px-4 py-3 text-xs font-extrabold text-[#0A1E5C] dark:text-white transition active:scale-95"
+                        className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-3 text-xs font-extrabold transition active:scale-95 ${
+                          isPochiManual
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg'
+                            : 'border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#0B1A3A] hover:border-[#1A6BFF] text-[#0A1E5C] dark:text-white'
+                        }`}
                       >
-                        <CheckCircle2 className="h-4 w-4 text-[#1A6BFF]" />
+                        <CheckCircle2
+                          className={`h-4 w-4 ${isPochiManual ? 'text-white' : 'text-[#1A6BFF]'}`}
+                        />
                         {currentUserGuest?.paymentStatus === 'submitted'
-                          ? 'Update Payment Proof'
+                          ? 'Update M-PESA Code'
+                          : isPochiManual
+                          ? "I've Paid (Paste M-PESA Code)"
                           : "I've Paid (Code / SMS / Bank)"}
                       </button>
                     </>
@@ -1004,87 +948,58 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                 </div>
               </div>
 
-              {/* Inline Host Payout Editor */}
+              {/* Inline Host Payout Editor (2 Clean ProwlPay / Pochi Options) */}
               {isHost && editingPayout && (
                 <form
                   onSubmit={handleSavePayout}
                   className="rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#0B1A3A] p-4 space-y-3"
                 >
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      [
-                        { id: 'bank', label: 'Bank Account (STK)' },
-                        { id: 'till', label: 'M-PESA Till (STK)' },
-                        { id: 'paybill', label: 'M-PESA Paybill (STK)' },
-                        { id: 'personal_mpesa', label: 'Personal Phone (Manual)' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setDraftPayoutType(opt.id)}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-extrabold border transition ${
-                          draftPayoutType === opt.id
-                            ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDraftPayoutType('room_wallet')}
+                      className={`rounded-xl px-3.5 py-2.5 text-left text-xs font-extrabold border transition ${
+                        draftPayoutType === 'room_wallet'
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
+                      }`}
+                    >
+                      M-PESA Instant (Room Wallet)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftPayoutType('pochi_manual')}
+                      className={`rounded-xl px-3.5 py-2.5 text-left text-xs font-extrabold border transition ${
+                        draftPayoutType === 'pochi_manual'
+                          ? 'border-[#1A6BFF] bg-[#1A6BFF] text-white'
+                          : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
+                      }`}
+                    >
+                      Pochi la Biashara (Manual · Zero Fee)
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {draftPayoutType === 'bank' && (
-                      <select
-                        value={draftBankPaybill}
-                        onChange={(e) => setDraftBankPaybill(e.target.value)}
-                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs font-bold text-[#0A1E5C] dark:text-white"
-                      >
-                        {banks.map((b) => (
-                          <option key={`${b.name}-${b.paybill}`} value={b.paybill}>
-                            {b.name} ({b.paybill})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    {(draftPayoutType === 'till' || draftPayoutType === 'paybill') && (
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={draftShortCode}
-                        onChange={(e) => setDraftShortCode(e.target.value.replace(/[^0-9]/g, ''))}
-                        placeholder={draftPayoutType === 'till' ? 'Till Number' : 'Paybill Number'}
-                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs text-[#0A1E5C] dark:text-white"
-                      />
-                    )}
-
-                    {(draftPayoutType === 'bank' || draftPayoutType === 'paybill') && (
-                      <input
-                        type="text"
-                        value={draftAccountNumber}
-                        onChange={(e) => setDraftAccountNumber(e.target.value)}
-                        placeholder="Account Number"
-                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs text-[#0A1E5C] dark:text-white"
-                      />
-                    )}
-
-                    {draftPayoutType === 'personal_mpesa' && (
-                      <input
-                        type="tel"
-                        value={draftPersonalPhone}
-                        onChange={(e) => setDraftPersonalPhone(e.target.value)}
-                        placeholder="M-PESA Phone (07XX...)"
-                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs text-[#0A1E5C] dark:text-white"
-                      />
-                    )}
-
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="tel"
+                      value={draftPayoutPhone}
+                      onChange={(e) => setDraftPayoutPhone(e.target.value)}
+                      placeholder={
+                        draftPayoutType === 'pochi_manual'
+                          ? 'Pochi Phone Number (07... / 01...)'
+                          : 'Host M-PESA Phone (07... / 01...)'
+                      }
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs text-[#0A1E5C] dark:text-white"
+                    />
                     <input
                       type="text"
                       value={draftPayoutName}
                       onChange={(e) => setDraftPayoutName(e.target.value)}
-                      placeholder="Account / Recipient Name"
+                      placeholder={
+                        draftPayoutType === 'pochi_manual'
+                          ? 'Business / Recipient Name'
+                          : 'Host / Recipient Name'
+                      }
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs text-[#0A1E5C] dark:text-white"
                     />
                   </div>
@@ -1101,7 +1016,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                       type="submit"
                       className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 text-xs font-extrabold text-white"
                     >
-                      Save Payout Channel
+                      Save Payout Option
                     </button>
                   </div>
                 </form>
