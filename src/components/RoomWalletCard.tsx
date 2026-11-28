@@ -37,13 +37,16 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
 }) => {
   const paidGuestsCount = event.guests.filter((g) => g.paid).length;
   const totalGuestsCount = event.guests.length;
+  const confirmedGuestsTotal = event.guests
+    .filter((g) => g.paid)
+    .reduce((sum, g) => sum + Math.round(Number(g.amount || event.costPerPerson || 0)), 0);
   const targetAmount = Math.max(
     0,
     event.totalBudget || event.costPerPerson * Math.max(event.maxGuests, totalGuestsCount)
   );
 
   const [walletBalance, setWalletBalance] = useState<number>(
-    Number(event.walletBalance || 0)
+    Math.max(Number(event.walletBalance || 0), confirmedGuestsTotal)
   );
   const [walletWithdrawn, setWalletWithdrawn] = useState<number>(
     Number(event.walletWithdrawn || 0)
@@ -88,17 +91,18 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
     return () => clearPoll();
   }, [event.id, event.walletBalance, event.walletWithdrawn, refreshKey, loadWallet]);
 
-  const available = Math.max(0, Math.round(walletBalance - walletWithdrawn));
+  const displayWalletBalance = Math.max(walletBalance, confirmedGuestsTotal);
+  const available = Math.max(0, Math.round(displayWalletBalance - walletWithdrawn));
   const progressPct =
     targetAmount > 0
-      ? Math.min(100, Math.round((walletBalance / targetAmount) * 100))
+      ? Math.min(100, Math.round((displayWalletBalance / targetAmount) * 100))
       : paidGuestsCount > 0 && totalGuestsCount > 0
       ? Math.round((paidGuestsCount / totalGuestsCount) * 100)
       : 0;
 
   const allGuestsPaid =
     (totalGuestsCount > 0 && paidGuestsCount >= totalGuestsCount) ||
-    (targetAmount > 0 && walletBalance >= targetAmount);
+    (targetAmount > 0 && displayWalletBalance >= targetAmount);
 
   const hasActivePayout = payouts.some(
     (p) => p.status === 'PENDING' || p.status === 'PROCESSING'
@@ -243,7 +247,7 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
             Wallet Balance
           </p>
           <p className="mt-1 text-xl sm:text-2xl font-extrabold text-emerald-400">
-            {formatKES(walletBalance)}
+            {formatKES(displayWalletBalance)}
           </p>
           {walletWithdrawn > 0 && (
             <p className="text-[10px] text-blue-200/75 mt-0.5">

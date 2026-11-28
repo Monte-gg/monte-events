@@ -1910,9 +1910,20 @@ app.get('/api/events/:eventId/payouts', async (req, res) => {
       .eq('event_id', eventId)
       .order('created_at', { ascending: false });
 
+    const confirmedGuestsTotal = loaded.guests
+      .filter((g) => Boolean(g.paid) || g.payment_status === 'confirmed')
+      .reduce(
+        (sum, g) => sum + Math.round(Number(g.amount || loaded.event.cost_per_person || 0)),
+        0
+      );
+    const effectiveWalletBalance = Math.max(
+      Number(loaded.event.wallet_balance || 0),
+      confirmedGuestsTotal
+    );
+
     return res.json({
       success: true,
-      walletBalance: Number(loaded.event.wallet_balance || 0),
+      walletBalance: effectiveWalletBalance,
       walletWithdrawn: Number(loaded.event.wallet_withdrawn || 0),
       hostMpesaPhone: loaded.event.host_mpesa_phone || loaded.event.mpesa_number || '',
       payouts: payouts || [],
@@ -1979,7 +1990,16 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
       supabase.from('events').update({ host_mpesa_phone: normalizedPhone }).eq('id', eventId),
     ]);
 
-    const walletBalance = Number(event.wallet_balance || 0);
+    const confirmedGuestsTotal = guests
+      .filter((g) => Boolean(g.paid) || g.payment_status === 'confirmed')
+      .reduce(
+        (sum, g) => sum + Math.round(Number(g.amount || event.cost_per_person || 0)),
+        0
+      );
+    const walletBalance = Math.max(
+      Number(event.wallet_balance || 0),
+      confirmedGuestsTotal
+    );
     const walletWithdrawn = Number(event.wallet_withdrawn || 0);
     const available = Math.max(0, Math.round(walletBalance - walletWithdrawn));
 
