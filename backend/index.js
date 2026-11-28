@@ -12,22 +12,13 @@ import {
   sendWelcomeEmail,
 } from './mailer.js';
 import {
-  fetchPayheroBankPaybills,
-  getPayheroAccountId,
-  getPayheroChannelId,
-  initiatePayheroStkPush,
-  isPayheroConfigured,
-  listPayheroChannels,
-  normalizeKenyanPhone,
-  registerPayheroHostChannel,
-} from './payhero.js';
-import {
   calculateServiceFee,
   getProwlpayB2cTopupStatus,
   getProwlpayTransferStatus,
   initiateProwlpayB2cTopup,
   initiateProwlpayTransfer,
   isProwlpayConfigured,
+  normalizeKenyanPhone,
 } from './prowlpay.js';
 
 const app = express();
@@ -824,154 +815,21 @@ app.post('/api/rooms/:id/leave', async (req, res) => {
   }
 });
 
-// POST /api/rooms/:id/guests/:guestId/submit-payment — guest submits M-PESA confirmation code
-app.post('/api/rooms/:id/guests/:guestId/submit-payment', async (req, res) => {
-  if (!requireSupabase(res)) return;
-  try {
-    const { id, guestId } = req.params;
-    const mpesaCode = String(req.body?.mpesa_code || '')
-      .trim()
-      .toUpperCase();
-
-    if (!mpesaCode || mpesaCode.length < 4) {
-      return res.status(400).json({ error: 'Valid M-PESA confirmation code is required' });
-    }
-
-    const { data: updated, error: updateErr } = await supabase
-      .from('guests')
-      .update({
-        mpesa_code: mpesaCode,
-        payment_status: 'submitted',
-      })
-      .eq('id', guestId)
-      .eq('room_id', id)
-      .select()
-      .single();
-
-    if (updateErr) throw updateErr;
-
-    // Notify host via Brevo email (non-fatal)
-    const { data: room } = await supabase
-      .from('rooms')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (room?.host_email) {
-      void sendPaymentSubmittedToHostEmail({
-        hostEmail: room.host_email,
-        hostName: room.created_by,
-        guestName: updated.name,
-        mpesaCode,
-        amount: updated.amount || room.cost_per_person,
-        room,
-        frontendUrl: FRONTEND_URL,
-      });
-    }
-
-    res.json({ ok: true, guest: updated });
-  } catch (err) {
-    console.error('POST submit-payment failed:', err);
-    res.status(500).json({ error: err.message || 'Failed to submit M-PESA code' });
-  }
+// Manual self-confirmation endpoints disabled — all payments are verified via ProwlPay M-PESA STK Push
+app.post('/api/rooms/:id/guests/:guestId/submit-payment', (_req, res) => {
+  return res.status(403).json({
+    ok: false,
+    error:
+      'Manual M-PESA code submission is disabled. Please pay via verified M-PESA STK Push.',
+  });
 });
 
-// PATCH /api/rooms/:id/guests/:guestId/payment — host approves/toggles confirmed status
-app.patch('/api/rooms/:id/guests/:guestId/payment', async (req, res) => {
-  if (!requireSupabase(res)) return;
-  try {
-    const { id, guestId } = req.params;
-
-    const { data: existing, error: fetchErr } = await supabase
-      .from('guests')
-      .select('*')
-      .eq('id', guestId)
-      .eq('room_id', id)
-      .single();
-
-    if (fetchErr || !existing) {
-      return res.status(404).json({ error: 'Guest not found in room' });
-    }
-
-    const nextPaid =
-      typeof req.body?.paid === 'boolean' ? req.body.paid : !existing.paid;
-    const nextStatus = nextPaid ? 'confirmed' : 'pending';
-
-    let { data: updated, error: updateErr } = await supabase
-      .from('guests')
-      .update({
-        paid: nextPaid,
-        payment_status: nextStatus,
-        paid_at: nextPaid ? new Date().toISOString() : null,
-      })
-      .eq('id', guestId)
-      .eq('room_id', id)
-      .select()
-      .single();
-
-    if (updateErr && /column .* does not exist/i.test(updateErr.message || '')) {
-      const retry = await supabase
-        .from('guests')
-        .update({
-          paid: nextPaid,
-          paid_at: nextPaid ? new Date().toISOString() : null,
-        })
-        .eq('id', guestId)
-        .eq('room_id', id)
-        .select()
-        .single();
-      updated = retry.data;
-      updateErr = retry.error;
-    }
-
-    if (updateErr) throw updateErr;
-
-    const { data: allGuests, error: countErr } = await supabase
-      .from('guests')
-      .select('paid, amount')
-      .eq('room_id', id);
-
-    if (countErr) throw countErr;
-
-    const totalCount = (allGuests || []).length;
-    const paidList = (allGuests || []).filter((g) => g.paid);
-    const paidCount = paidList.length;
-    const collectedAmount = paidList.reduce(
-      (sum, g) => sum + (Number(g.amount) || 0),
-      0
-    );
-
-    // Email guest when host confirms payment
-    if (nextPaid && updated?.email) {
-      const { data: room } = await supabase
-        .from('rooms')
-        .select('*')
-        .eq('id', id)
-        .single();
-      if (room) {
-        void sendPaymentConfirmedToGuestEmail({
-          email: updated.email,
-          name: updated.name,
-          amount: updated.amount || room.cost_per_person,
-          mpesaCode: updated.mpesa_code,
-          room,
-          frontendUrl: FRONTEND_URL,
-        });
-      }
-    }
-
-    res.json({
-      guest: updated,
-      counts: {
-        paidCount,
-        totalCount,
-        collectedAmount,
-      },
-    });
-  } catch (err) {
-    console.error('PATCH payment failed:', err);
-    res.status(500).json({ error: err.message || 'Failed to update payment' });
-  }
+app.patch('/api/rooms/:id/guests/:guestId/payment', (_req, res) => {
+  return res.status(403).json({
+    ok: false,
+    error:
+      'Manual payment confirmation is disabled. Payments confirm automatically via ProwlPay M-PESA STK Push.',
+  });
 });
 
 // Expenses CRUD: GET / POST / DELETE /api/rooms/:id/expenses
@@ -1289,12 +1147,12 @@ app.delete('/api/auth/delete-account', handleDeleteAccount);
 app.delete('/api/account', handleDeleteAccount);
 
 // ============================================================================
-// PayHero Kenya API v2 — M-PESA STK Push, Webhook & Status Polling
+// ProwlPay M-PESA STK Push (B2C Wallet Top-Up) & Status Polling
 // ============================================================================
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const payheroPaymentsMemory = new Map();
+const prowlpayPaymentsMemory = new Map();
 
 async function confirmAttendeePayment({
   eventId,
@@ -1366,117 +1224,20 @@ async function confirmAttendeePayment({
     const recipientEmail = confirmedGuest?.email || userEmail;
     if (recipientEmail && room) {
       void sendPaymentConfirmedToGuestEmail({
-        guestEmail: recipientEmail,
-        guestName: confirmedGuest?.name || customerName || recipientEmail.split('@')[0],
+        email: recipientEmail,
+        name: confirmedGuest?.name || customerName || recipientEmail.split('@')[0],
+        amount: Number(amount) || Number(room.cost_per_person || 0),
+        mpesaCode: receipt || '',
         room,
-        amountKes: Number(amount) || Number(room.cost_per_person || 0),
         frontendUrl: FRONTEND_URL,
       }).catch((mailErr) => {
-        console.error('[payhero] Guest confirmation email error:', mailErr?.message);
+        console.error('[prowlpay] Guest confirmation email error:', mailErr?.message);
       });
     }
   } catch (err) {
-    console.error('[payhero] Failed to confirm attendee guest row:', err?.message);
+    console.error('[prowlpay] Failed to confirm attendee guest row:', err?.message);
   }
 }
-
-// 0. GET /api/payments/payhero-status — Non-secret PayHero config check
-app.get('/api/payments/payhero-status', async (_req, res) => {
-  try {
-    const channels = await listPayheroChannels();
-    const discoveredAccountId =
-      channels
-        .map((ch) => Number.parseInt(String(ch.account_id ?? ''), 10))
-        .find((id) => Number.isFinite(id) && id > 0) || null;
-    return res.json({
-      ok: true,
-      hasAuthToken: isPayheroConfigured(),
-      hasEnvAccountId: Boolean(getPayheroAccountId()),
-      discoveredAccountIdPresent: Boolean(discoveredAccountId),
-      channelsCount: channels.length,
-      channelTypes: channels.map((ch) => ({
-        channel_type: ch.channel_type || null,
-        short_code: ch.short_code || null,
-        is_active: ch.is_active ?? null,
-      })),
-    });
-  } catch (err) {
-    return res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// 0. GET /api/payments/banks — Proxy PayHero Kenya bank paybills (with Kenyan bank fallback)
-app.get('/api/payments/banks', async (_req, res) => {
-  try {
-    const banks = await fetchPayheroBankPaybills();
-    return res.json({ success: true, banks });
-  } catch (err) {
-    console.error('GET /api/payments/banks failed:', err);
-    return res.status(500).json({ success: false, banks: [], error: err.message });
-  }
-});
-
-// 0b. POST /api/payments/register-host-channel — Register host's Bank/Till/Paybill on PayHero v2
-app.post('/api/payments/register-host-channel', async (req, res) => {
-  if (!requireSupabase(res)) return;
-  try {
-    const {
-      eventId,
-      payoutType,
-      shortCode,
-      accountNumber = '',
-      eventTitle = 'Monte Event',
-      hostName = 'Host',
-    } = req.body || {};
-
-    if (!['bank', 'till', 'paybill'].includes(String(payoutType || ''))) {
-      return res.status(400).json({
-        success: false,
-        error: 'payoutType must be "bank", "till", or "paybill" to register an instant STK Push channel.',
-      });
-    }
-    if (!shortCode) {
-      return res.status(400).json({
-        success: false,
-        error: 'shortCode (Bank Paybill, Till, or Paybill number) is required.',
-      });
-    }
-
-    const registered = await registerPayheroHostChannel({
-      channelType: payoutType,
-      shortCode,
-      accountNumber,
-      description: `${eventTitle} - ${hostName}`,
-    });
-
-    // Save channel_id and payout fields onto the event in Supabase (both rooms & events tables)
-    if (eventId && !String(eventId).startsWith('evt-')) {
-      const updatePayload = {
-        payout_type: payoutType,
-        payhero_channel_id: registered.channelId,
-        payout_short_code: registered.shortCode,
-        payout_account_number: registered.accountNumber || null,
-      };
-      await Promise.allSettled([
-        supabase.from('rooms').update(updatePayload).eq('id', String(eventId)),
-        supabase.from('events').update(updatePayload).eq('id', String(eventId)),
-      ]);
-    }
-
-    return res.json({
-      success: true,
-      channelId: registered.channelId,
-      shortCode: registered.shortCode,
-      accountNumber: registered.accountNumber,
-    });
-  } catch (err) {
-    console.error('POST /api/payments/register-host-channel failed:', err);
-    return res.status(err.statusCode || 500).json({
-      success: false,
-      error: err.message || 'Failed to register host payout channel on PayHero.',
-    });
-  }
-});
 
 // 1. POST /api/payments/stk-push — Authenticated ProwlPay B2C Wallet Top-Up STK Push
 app.post('/api/payments/stk-push', async (req, res) => {
@@ -1554,7 +1315,7 @@ app.post('/api/payments/stk-push', async (req, res) => {
       status: 'pending',
       mpesa_receipt: null,
     };
-    payheroPaymentsMemory.set(reference, memoryRecord);
+    prowlpayPaymentsMemory.set(reference, memoryRecord);
 
     try {
       const fullInsert = {
@@ -1606,135 +1367,7 @@ app.post('/api/payments/stk-push', async (req, res) => {
   }
 });
 
-// 2. POST /api/webhooks/payhero — PayHero Kenya v2 callback handler
-app.post('/api/webhooks/payhero', async (req, res) => {
-  try {
-    const body = req.body || {};
-    const payload = body.response || body;
-
-    const reference = String(
-      payload.ExternalReference ||
-        payload.external_reference ||
-        body.ExternalReference ||
-        body.external_reference ||
-        ''
-    ).trim();
-    const statusRaw = String(
-      payload.Status || payload.status || body.Status || body.status || ''
-    ).trim();
-    const resultCode =
-      payload.ResultCode ??
-      payload.result_code ??
-      body.ResultCode ??
-      body.result_code;
-    const mpesaReceipt = String(
-      payload.MpesaReceiptNumber ||
-        payload.mpesa_receipt_number ||
-        body.MpesaReceiptNumber ||
-        body.mpesa_receipt_number ||
-        ''
-    ).trim();
-
-    if (!reference) {
-      return res.status(200).json({ received: true });
-    }
-
-    const isSuccess =
-      Number(resultCode) === 0 || statusRaw.toUpperCase() === 'SUCCESS';
-
-    const memRec = payheroPaymentsMemory.get(reference) || null;
-
-    if (isSuccess) {
-      let alreadyPaid = false;
-      let eventId = memRec?.event_id || null;
-      let userId = memRec?.user_id || null;
-      let userEmail = memRec?.user_email || '';
-      let customerName = memRec?.customer_name || '';
-      let phone = memRec?.phone || '';
-      let amount = memRec?.amount || 0;
-
-      if (memRec) {
-        if (memRec.status === 'paid') alreadyPaid = true;
-        memRec.status = 'paid';
-        memRec.mpesa_receipt = mpesaReceipt || reference;
-        payheroPaymentsMemory.set(reference, memRec);
-      }
-
-      if (supabase) {
-        const { data: claimed } = await supabase
-          .from('payments')
-          .update({
-            status: 'paid',
-            mpesa_receipt: mpesaReceipt || reference,
-          })
-          .eq('reference', reference)
-          .neq('status', 'paid')
-          .select()
-          .maybeSingle();
-
-        if (claimed) {
-          alreadyPaid = false;
-          eventId = claimed.event_id || eventId;
-          userId = claimed.user_id || userId;
-          phone = claimed.phone || phone;
-          amount = claimed.amount || amount;
-        }
-      }
-
-      if (!alreadyPaid) {
-        if (!userEmail && userId && supabase) {
-          try {
-            const { data: uData } = await supabase.auth.admin.getUserById(userId);
-            if (uData?.user) {
-              userEmail = uData.user.email || '';
-              customerName =
-                customerName ||
-                uData.user.user_metadata?.full_name ||
-                uData.user.user_metadata?.name ||
-                '';
-            }
-          } catch {
-            // Best-effort lookup
-          }
-        }
-
-        await confirmAttendeePayment({
-          eventId,
-          userEmail,
-          customerName,
-          phone,
-          amount,
-          receipt: mpesaReceipt || reference,
-        });
-
-        // Credit the event's Room Wallet (wallet_balance) idempotently once per confirmed PayHero payment
-        const creditedAmt = Math.round(Number(amount || 0));
-        if (creditedAmt > 0 && eventId && supabase && UUID_RE.test(String(eventId))) {
-          await incrementEventWalletField(String(eventId), 'wallet_balance', creditedAmt);
-        }
-      }
-    } else {
-      if (memRec && memRec.status === 'pending') {
-        memRec.status = 'failed';
-        payheroPaymentsMemory.set(reference, memRec);
-      }
-      if (supabase) {
-        await supabase
-          .from('payments')
-          .update({ status: 'failed' })
-          .eq('reference', reference)
-          .eq('status', 'pending');
-      }
-    }
-
-    return res.status(200).json({ received: true });
-  } catch (err) {
-    console.error('POST /api/webhooks/payhero failed:', err);
-    return res.status(200).json({ received: true });
-  }
-});
-
-// 3. GET /api/payments/status/:reference — Poll ProwlPay B2C Top-Up status & credit Room Wallet
+// 2. GET /api/payments/status/:reference — Poll ProwlPay B2C Top-Up status & credit Room Wallet
 app.get('/api/payments/status/:reference', async (req, res) => {
   try {
     const reference = String(req.params.reference || '').trim();
@@ -1742,7 +1375,7 @@ app.get('/api/payments/status/:reference', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Reference is required.' });
     }
 
-    const memRec = payheroPaymentsMemory.get(reference) || null;
+    const memRec = prowlpayPaymentsMemory.get(reference) || null;
     let dbRec = null;
 
     if (supabase) {
@@ -1808,7 +1441,7 @@ app.get('/api/payments/status/:reference', async (req, res) => {
           if (memRec) {
             memRec.status = 'paid';
             memRec.mpesa_receipt = finalReceipt;
-            payheroPaymentsMemory.set(reference, memRec);
+            prowlpayPaymentsMemory.set(reference, memRec);
           }
 
           currentStatus = 'paid';
@@ -1858,7 +1491,7 @@ app.get('/api/payments/status/:reference', async (req, res) => {
           currentStatus = 'failed';
           if (memRec) {
             memRec.status = 'failed';
-            payheroPaymentsMemory.set(reference, memRec);
+            prowlpayPaymentsMemory.set(reference, memRec);
           }
           if (supabase && dbRec) {
             await supabase

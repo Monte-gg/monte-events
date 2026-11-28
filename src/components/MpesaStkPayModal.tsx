@@ -126,7 +126,7 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
       if (elapsed >= 75) {
         clearTimers();
         setErrorMsg(
-          'Timed out waiting for M-PESA confirmation. If you already paid, use "I\'ve Paid" or try again.'
+          'Timed out waiting for M-PESA confirmation. Please try again.'
         );
         setStage('failed');
       }
@@ -412,7 +412,7 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
 
             <div className="flex items-center justify-center gap-1.5 pt-1 text-[10px] font-semibold text-[#0A1E5C]/50 dark:text-white/50">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-              Secured by ProwlPay M-PESA
+              100% Verified M-PESA STK Push · Powered by ProwlPay
             </div>
           </div>
         </motion.div>

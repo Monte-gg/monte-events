@@ -32,9 +32,13 @@ function renderMonteEmail({
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #d6e6ff;box-shadow:0 12px 30px rgba(15,23,42,0.08);">
             <tr>
               <td align="center" style="background-color:#0f172a;padding:28px 24px;">
-                <div style="display:inline-block;width:48px;height:48px;line-height:48px;border-radius:50%;background-color:#2563eb;border:3px solid #ffffff;color:#ffffff;font-size:24px;font-weight:900;text-align:center;margin-bottom:10px;">
-                  M
-                </div>
+                <img
+                  src="https://monte-gg.github.io/monte-events/monte-icon.png"
+                  alt="Monte Events"
+                  width="56"
+                  height="56"
+                  style="display:block;width:56px;height:56px;border-radius:50%;border:2px solid #ffffff;margin:0 auto 10px auto;"
+                />
                 <div style="color:#ffffff;font-size:20px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;">
                   MONTE EVENTS
                 </div>

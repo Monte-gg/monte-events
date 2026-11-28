@@ -34,7 +34,6 @@ import {
   Guest,
   MainGuest,
   MonteEvent,
-  PayoutType,
   SubEvent,
 } from '../types';
 import { uploadFileToStorage } from '../lib/monteService';
@@ -181,7 +180,6 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   const [manualName, setManualName] = useState('');
   const [manualPhone, setManualPhone] = useState('');
   const [manualEmail, setManualEmail] = useState('');
-  const [payoutType, setPayoutType] = useState<PayoutType>('room_wallet');
   const [mpesaNumber, setMpesaNumber] = useState('');
   const [mpesaName, setMpesaName] = useState(creatorName);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -441,10 +439,10 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
         createdBy: creatorName,
         hostId: creatorId || undefined,
         hostEmail: creatorEmail || undefined,
-        mpesaType: payoutType === 'pochi_manual' ? 'pochi' : 'phone',
+        mpesaType: 'phone',
         mpesaNumber: cleanPhone || undefined,
         mpesaName: mpesaName.trim() || creatorName,
-        payoutType,
+        payoutType: 'room_wallet',
         hostMpesaPhone: cleanPhone || undefined,
         activities,
         mainGuests,
@@ -1281,87 +1279,35 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                 )}
               </div>
 
-              {/* Host Payout Details — M-PESA Instant (Room Wallet) vs Pochi la Biashara (Manual) */}
-              <div className="rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] p-4 space-y-3.5">
+              {/* Single Clean Host M-PESA Payout (Room Wallet) Card */}
+              <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-[#F0F6FF]/70 to-white dark:from-emerald-500/15 dark:via-[#0B1A3A] dark:to-[#13224A] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 text-sm font-extrabold text-[#0A1E5C] dark:text-white">
                     <Wallet className="h-4 w-4 text-emerald-500" />
-                    Host Payout Details
+                    Host M-PESA Payout (Room Wallet)
                   </div>
-                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                    Powered by ProwlPay M-PESA
+                  <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                    100% Verified STK Push · ProwlPay
                   </span>
                 </div>
+                <p className="text-xs text-[#0A1E5C]/70 dark:text-white/70 leading-relaxed">
+                  Guests pay via verified M-PESA STK Push into this room&apos;s wallet. Once everyone has paid, withdraw the full balance straight to your M-PESA.
+                </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setPayoutType('room_wallet')}
-                    className={`rounded-2xl border p-3.5 text-left transition ${
-                      payoutType === 'room_wallet'
-                        ? 'border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/40'
-                        : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Wallet className="h-4 w-4 text-emerald-500 shrink-0" />
-                        <span className="text-xs font-extrabold text-[#0A1E5C] dark:text-white">
-                          M-PESA Instant (Room Wallet)
-                        </span>
-                      </div>
-                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
-                        Recommended
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#0A1E5C]/65 dark:text-white/65 mt-1.5 leading-relaxed">
-                      Guests pay via automatic M-PESA STK Push. Funds collect in your Room Wallet and withdraw straight to your M-PESA when full.
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setPayoutType('pochi_manual')}
-                    className={`rounded-2xl border p-3.5 text-left transition ${
-                      payoutType === 'pochi_manual'
-                        ? 'border-[#1A6BFF] bg-[#1A6BFF]/10 ring-1 ring-[#1A6BFF]/40'
-                        : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Smartphone className="h-4 w-4 text-[#1A6BFF] shrink-0" />
-                      <span className="text-xs font-extrabold text-[#0A1E5C] dark:text-white">
-                        Pochi la Biashara (Manual)
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#0A1E5C]/65 dark:text-white/65 mt-1.5 leading-relaxed">
-                      Guests pay via Lipa na M-PESA → Pochi la Biashara and paste their M-PESA code. Zero service fee.
-                    </p>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
                   <input
                     type="tel"
                     value={mpesaNumber}
                     onChange={(e) => setMpesaNumber(e.target.value)}
-                    placeholder={
-                      payoutType === 'pochi_manual'
-                        ? 'Pochi Phone Number (07... / 01...)'
-                        : 'Host M-PESA Phone (07... / 01...)'
-                    }
-                    className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                    placeholder="Host M-PESA Phone (e.g. 0712 345 678)"
+                    className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
                   />
                   <input
                     type="text"
                     value={mpesaName}
                     onChange={(e) => setMpesaName(e.target.value)}
-                    placeholder={
-                      payoutType === 'pochi_manual'
-                        ? 'Business / Recipient Name'
-                        : 'Host / Recipient Name'
-                    }
-                    className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                    placeholder="Host / Recipient Name"
+                    className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>

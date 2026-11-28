@@ -158,9 +158,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   const [newGuestPhone, setNewGuestPhone] = useState('');
   const [showAddGuestRow, setShowAddGuestRow] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [justConfirmedId, setJustConfirmedId] = useState<string | null>(null);
-  const [mpesaModalGuest, setMpesaModalGuest] = useState<Guest | null>(null);
-  const [mpesaCodeInput, setMpesaCodeInput] = useState('');
+  const [justConfirmedId] = useState<string | null>(null);
   const [stkPayModalOpen, setStkPayModalOpen] = useState(false);
   const [walletRefreshKey, setWalletRefreshKey] = useState(0);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
@@ -171,10 +169,6 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   );
   const [leavingRoom, setLeavingRoom] = useState(false);
   const [editingPayout, setEditingPayout] = useState(false);
-  const isPochiManual = event.payoutType === 'pochi_manual';
-  const [draftPayoutType, setDraftPayoutType] = useState<PayoutType>(
-    isPochiManual ? 'pochi_manual' : 'room_wallet'
-  );
   const [draftPayoutPhone, setDraftPayoutPhone] = useState(
     event.hostMpesaPhone || event.mpesaNumber || ''
   );
@@ -187,14 +181,14 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
     if (!onUpdateRoom) return;
     const cleanPhone = draftPayoutPhone.trim();
     if (!cleanPhone) {
-      onShowToast('Please enter a valid M-PESA phone number (07... / 01...).');
+      onShowToast('Please enter a valid Host M-PESA phone number (07... / 01...).');
       return;
     }
 
     onUpdateRoom(event.id, {
-      payoutType: draftPayoutType,
+      payoutType: 'room_wallet',
       hostMpesaPhone: cleanPhone,
-      mpesaType: draftPayoutType === 'pochi_manual' ? 'pochi' : 'phone',
+      mpesaType: 'phone',
       mpesaNumber: cleanPhone,
       mpesaName: draftPayoutName.trim() || event.createdBy,
     });
@@ -242,16 +236,6 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
       costPerPerson: nextCostPerPerson,
     });
     setEditingBudget(false);
-  };
-
-  const handleTogglePaidWithFlash = (guest: Guest) => {
-    if (!guest.paid) {
-      setJustConfirmedId(guest.id);
-      setTimeout(() => {
-        setJustConfirmedId((curr) => (curr === guest.id ? null : curr));
-      }, 650);
-    }
-    onToggleGuestPaid(event.id, guest.id);
   };
 
   const mediaInputRef = useRef<HTMLInputElement>(null);
@@ -819,18 +803,16 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
       {/* TAB 1: GUESTS */}
       {activeTab === 'guests' && (
         <div className="space-y-4">
-          {/* Room Wallet + Automatic Host M-PESA Withdrawal Card (shown for room_wallet / default) */}
-          {!isPochiManual && (
-            <RoomWalletCard
-              event={event}
-              user={user}
-              isHost={isHost}
-              refreshKey={walletRefreshKey}
-              onShowToast={onShowToast}
-            />
-          )}
+          {/* Room Wallet + Automatic Host M-PESA Withdrawal Card (100% ProwlPay) */}
+          <RoomWalletCard
+            event={event}
+            user={user}
+            isHost={isHost}
+            refreshKey={walletRefreshKey}
+            onShowToast={onShowToast}
+          />
 
-          {/* Pay via M-PESA Card — Instant ProwlPay STK Push (room_wallet) OR Manual Pochi la Biashara (pochi_manual) */}
+          {/* Pay via M-PESA Card — 100% Verified ProwlPay M-PESA STK Push ONLY */}
           {(event.mpesaNumber || event.hostMpesaPhone || event.costPerPerson > 0) && (
             <div className="rounded-3xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-white to-[#F0F6FF] dark:from-emerald-500/15 dark:via-[#13224A] dark:to-[#0B1A3A] p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -841,9 +823,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                        {isPochiManual
-                          ? 'Lipa na M-PESA · Pochi la Biashara (Zero Fee)'
-                          : 'Pay via M-PESA · Instant Room Wallet'}
+                        Room Wallet · Instant M-PESA STK Push
                       </span>
                       {isHost && onUpdateRoom && (
                         <button
@@ -852,23 +832,24 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                           className="inline-flex items-center gap-1 rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#0B1A3A] px-2.5 py-0.5 text-[10px] font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] hover:border-[#1A6BFF] transition"
                         >
                           <Pencil className="h-2.5 w-2.5" />
-                          {editingPayout ? 'Close' : 'Edit Payout'}
+                          {editingPayout ? 'Close' : 'Edit Payout Phone'}
                         </button>
                       )}
                     </div>
 
                     <div className="mt-1 flex items-center gap-2 flex-wrap">
-                      <p className="text-lg sm:text-xl font-extrabold font-mono text-[#0A1E5C] dark:text-white tracking-wide">
-                        {event.mpesaNumber ||
-                          event.hostMpesaPhone ||
-                          `M-PESA • ${formatKES(event.costPerPerson)}`}
+                      <p className="text-lg sm:text-xl font-extrabold text-[#0A1E5C] dark:text-white tracking-wide">
+                        {formatKES(event.costPerPerson)}{' '}
+                        <span className="text-xs font-bold text-[#0A1E5C]/60 dark:text-white/60">
+                          / person
+                        </span>
                       </p>
-                      {(event.mpesaNumber || event.hostMpesaPhone) && (
+                      {(event.hostMpesaPhone || event.mpesaNumber) && (
                         <button
                           type="button"
                           onClick={handleCopyMpesa}
-                          title="Copy M-PESA number"
-                          aria-label="Copy M-PESA number"
+                          title="Copy host payout number"
+                          aria-label="Copy host payout number"
                           className="inline-flex items-center gap-1 rounded-lg border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white/80 dark:bg-[#0B1A3A] hover:border-emerald-500 px-2 py-1 text-[10px] font-bold text-[#0A1E5C]/70 dark:text-white/75 transition"
                         >
                           {copiedMpesa ? (
@@ -884,25 +865,16 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     </div>
 
                     <p className="text-xs text-[#0A1E5C]/70 dark:text-white/70 mt-0.5">
-                      {event.mpesaName
-                        ? `Recipient: ${event.mpesaName} • `
-                        : `Host: ${event.createdBy} • `}
-                      Amount:{' '}
-                      <span className="font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF]">
-                        {formatKES(event.costPerPerson)}
-                      </span>
+                      Host: <span className="font-bold">{event.mpesaName || event.createdBy}</span> ·
+                      Verified automatically into this Room Wallet
                     </p>
 
                     <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-1">
                       {!currentUserGuest && user.memberSince !== 'Preview Mode'
-                        ? 'Join this room first so your M-PESA payment & confirmation status are linked to your guest profile.'
+                        ? 'Join this room first so your verified M-PESA STK Push payment is linked to your guest spot.'
                         : currentUserGuest?.paid
                         ? `✓ Payment Verified${currentUserGuest.mpesaCode ? ` (${currentUserGuest.mpesaCode})` : ''} — You are officially In the Event!`
-                        : currentUserGuest?.paymentStatus === 'submitted'
-                        ? `⏳ Payment proof submitted — waiting for ${event.createdBy} to verify.`
-                        : isPochiManual
-                        ? 'Go to Lipa na M-PESA → Pochi la Biashara, pay the number above (zero service fee), then tap "I\'ve Paid (Paste M-PESA Code)".'
-                        : 'Pay instantly via M-PESA STK Push (ProwlPay Room Wallet), or paste your M-PESA code / SMS / bank reference.'}
+                        : '100% Verified M-PESA STK Push · Powered by ProwlPay. Instant automatic confirmation.'}
                     </p>
                   </div>
                 </div>
@@ -925,113 +897,50 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                       Verified • In the Event
                     </span>
                   ) : (
-                    <>
-                      {!isPochiManual && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (user.memberSince === 'Preview Mode') {
-                              onPromptGuestPay?.();
-                              return;
-                            }
-                            if (!currentUserGuest) {
-                              onShowToast('Please join this room first before paying.');
-                              return;
-                            }
-                            setStkPayModalOpen(true);
-                          }}
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 px-5 py-3 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
-                        >
-                          <Smartphone className="h-4 w-4" />
-                          Pay {formatKES(event.costPerPerson)}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (user.memberSince === 'Preview Mode') {
-                            onPromptGuestPay?.();
-                            return;
-                          }
-                          if (!currentUserGuest) {
-                            onShowToast('Please join this room first before submitting payment proof.');
-                            return;
-                          }
-                          setMpesaCodeInput(currentUserGuest.mpesaCode || '');
-                          setMpesaModalGuest(currentUserGuest);
-                        }}
-                        className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-3 text-xs font-extrabold transition active:scale-95 ${
-                          isPochiManual
-                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg'
-                            : 'border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#0B1A3A] hover:border-[#1A6BFF] text-[#0A1E5C] dark:text-white'
-                        }`}
-                      >
-                        <CheckCircle2
-                          className={`h-4 w-4 ${isPochiManual ? 'text-white' : 'text-[#1A6BFF]'}`}
-                        />
-                        {currentUserGuest?.paymentStatus === 'submitted'
-                          ? 'Update M-PESA Code'
-                          : isPochiManual
-                          ? "I've Paid (Paste M-PESA Code)"
-                          : "I've Paid (Code / SMS / Bank)"}
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (user.memberSince === 'Preview Mode') {
+                          onPromptGuestPay?.();
+                          return;
+                        }
+                        if (!currentUserGuest) {
+                          onShowToast('Please join this room first before paying.');
+                          return;
+                        }
+                        setStkPayModalOpen(true);
+                      }}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 px-6 py-3 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+                    >
+                      <Smartphone className="h-4 w-4" />
+                      Pay {formatKES(event.costPerPerson)}
+                    </button>
                   )}
                 </div>
               </div>
 
-              {/* Inline Host Payout Editor (2 Clean ProwlPay / Pochi Options) */}
+              {/* Inline Host M-PESA Payout Phone Editor */}
               {isHost && editingPayout && (
                 <form
                   onSubmit={handleSavePayout}
                   className="rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#0B1A3A] p-4 space-y-3"
                 >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDraftPayoutType('room_wallet')}
-                      className={`rounded-xl px-3.5 py-2.5 text-left text-xs font-extrabold border transition ${
-                        draftPayoutType === 'room_wallet'
-                          ? 'border-emerald-600 bg-emerald-600 text-white'
-                          : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
-                      }`}
-                    >
-                      M-PESA Instant (Room Wallet)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDraftPayoutType('pochi_manual')}
-                      className={`rounded-xl px-3.5 py-2.5 text-left text-xs font-extrabold border transition ${
-                        draftPayoutType === 'pochi_manual'
-                          ? 'border-[#1A6BFF] bg-[#1A6BFF] text-white'
-                          : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
-                      }`}
-                    >
-                      Pochi la Biashara (Manual · Zero Fee)
-                    </button>
-                  </div>
-
+                  <p className="text-xs font-extrabold text-[#0A1E5C] dark:text-white">
+                    Host M-PESA Payout (Room Wallet)
+                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="tel"
                       value={draftPayoutPhone}
                       onChange={(e) => setDraftPayoutPhone(e.target.value)}
-                      placeholder={
-                        draftPayoutType === 'pochi_manual'
-                          ? 'Pochi Phone Number (07... / 01...)'
-                          : 'Host M-PESA Phone (07... / 01...)'
-                      }
+                      placeholder="Host M-PESA Phone (e.g. 0712 345 678)"
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs text-[#0A1E5C] dark:text-white"
                     />
                     <input
                       type="text"
                       value={draftPayoutName}
                       onChange={(e) => setDraftPayoutName(e.target.value)}
-                      placeholder={
-                        draftPayoutType === 'pochi_manual'
-                          ? 'Business / Recipient Name'
-                          : 'Host / Recipient Name'
-                      }
+                      placeholder="Host / Recipient Name"
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3 py-2 text-xs text-[#0A1E5C] dark:text-white"
                     />
                   </div>
@@ -1048,7 +957,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                       type="submit"
                       className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 text-xs font-extrabold text-white"
                     >
-                      Save Payout Option
+                      Save Payout Phone
                     </button>
                   </div>
                 </form>
@@ -1217,86 +1126,33 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     </div>
                   </div>
 
-                  {/* Host-only Confirm Payment Toggle & Remove Guest */}
+                  {/* Verified ProwlPay Payment Status & Host Remove Guest */}
                   <div className="flex items-center gap-2 self-start sm:self-center">
-                    {isHost ? (
-                      <>
-                        <motion.button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={guest.paid}
-                          whileTap={{ scale: 0.96 }}
-                          onClick={() => handleTogglePaidWithFlash(guest)}
-                          className={`inline-flex items-center gap-2.5 cursor-pointer select-none rounded-xl border px-3.5 py-2 transition-colors ${
-                            guest.paid
-                              ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                              : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/70 dark:bg-[#0B1A3A] text-[#0A1E5C] dark:text-white hover:border-[#1A6BFF]'
-                          }`}
-                        >
-                          <span
-                            className={`flex h-5 w-5 items-center justify-center rounded-md border transition-colors ${
-                              guest.paid
-                                ? 'border-emerald-500 bg-emerald-500 text-white'
-                                : 'border-[#1A6BFF]/40 bg-white dark:bg-[#13224A]'
-                            }`}
-                          >
-                            <svg
-                              viewBox="0 0 16 16"
-                              fill="none"
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            >
-                              <motion.path
-                                d="M3.2 8.4 L6.6 11.6 L12.8 4.6"
-                                stroke="currentColor"
-                                strokeWidth="2.4"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                initial={false}
-                                animate={{
-                                  pathLength: guest.paid ? 1 : 0,
-                                  opacity: guest.paid ? 1 : 0,
-                                }}
-                                transition={{ duration: 0.25, ease: 'easeOut' }}
-                              />
-                            </svg>
-                          </span>
-                          <span className="text-xs font-extrabold">
-                            {guest.paid
-                              ? 'Payment Confirmed'
-                              : guest.paymentStatus === 'submitted'
-                              ? 'Approve Payment'
-                              : 'Confirm Payment'}
-                          </span>
-                        </motion.button>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveGuestFromEvent(event.id, guest.id)}
-                          title={`Remove ${guest.name} from room`}
-                          aria-label={`Remove ${guest.name}`}
-                          className="rounded-xl border border-red-400/35 bg-red-500/10 hover:bg-red-500/20 p-2 text-red-600 dark:text-red-400 transition"
-                        >
-                          <UserMinus className="h-4 w-4" />
-                        </button>
-                      </>
-                    ) : !guest.paid ? (
+                    {guest.paid ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Verified via M-PESA
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#0B1A3A] px-3 py-1.5 text-xs font-bold text-[#0A1E5C]/70 dark:text-white/70">
+                        <Clock className="h-3.5 w-3.5" />
+                        Awaiting STK Push
+                      </span>
+                    )}
+                    {isHost && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setMpesaCodeInput(guest.mpesaCode || '');
-                          setMpesaModalGuest(guest);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A6BFF] hover:bg-[#2B7FFF] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition active:scale-95"
+                        onClick={() => onRemoveGuestFromEvent(event.id, guest.id)}
+                        title={
+                          guest.paid
+                            ? `Remove ${guest.name} & refund via M-PESA`
+                            : `Remove ${guest.name} from room`
+                        }
+                        aria-label={`Remove ${guest.name}`}
+                        className="rounded-xl border border-red-400/35 bg-red-500/10 hover:bg-red-500/20 p-2 text-red-600 dark:text-red-400 transition"
                       >
-                        <Smartphone className="h-3.5 w-3.5" />
-                        {guest.paymentStatus === 'submitted'
-                          ? 'Update M-PESA Code'
-                          : "I've Paid"}
+                        <UserMinus className="h-4 w-4" />
                       </button>
-                    ) : (
-                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 px-2">
-                        Confirmed by Host
-                      </span>
                     )}
                   </div>
                 </motion.div>
@@ -1808,84 +1664,6 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
           onMpesaPaymentConfirmed?.(event.id, ref);
         }}
       />
-
-      {/* Guest "I've Paid" M-PESA Code Modal (Portal to document.body) */}
-      {mpesaModalGuest &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0A1430]/75 backdrop-blur-sm p-4"
-            onClick={() => setMpesaModalGuest(null)}
-          >
-            <div
-              className="animate-slide-up w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] p-6 shadow-2xl space-y-4"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                    <Smartphone className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <h3 className="text-base font-extrabold text-[#0A1E5C] dark:text-white">
-                      Submit Payment Proof
-                    </h3>
-                    <p className="text-xs text-[#0A1E5C]/60 dark:text-white/60">
-                      For {mpesaModalGuest.name} · {formatKES(mpesaModalGuest.amount)}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMpesaModalGuest(null)}
-                  className="rounded-full p-1.5 text-[#0A1E5C]/60 dark:text-white/60 hover:bg-[#F0F6FF] dark:hover:bg-[#1A2D5E]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <p className="text-xs text-[#0A1E5C]/75 dark:text-white/75 leading-relaxed">
-                Paste your M-PESA confirmation code (e.g.{' '}
-                <span className="font-mono font-bold">SLK84X92M1</span>), full M-PESA SMS message, or Bank transfer statement reference. The room host will verify and confirm your spot.
-              </p>
-
-              <textarea
-                rows={3}
-                value={mpesaCodeInput}
-                onChange={(e) => setMpesaCodeInput(e.target.value)}
-                placeholder="Paste M-PESA code (e.g. SLK84X92M1), full M-PESA SMS message, or Bank reference..."
-                className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-3 text-sm font-mono font-bold text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none resize-none"
-              />
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setMpesaModalGuest(null)}
-                  className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 px-4 py-2 text-xs font-bold text-[#0A1E5C] dark:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={mpesaCodeInput.trim().length < 4}
-                  onClick={() => {
-                    onSubmitGuestMpesaCode(
-                      event.id,
-                      mpesaModalGuest.id,
-                      mpesaCodeInput.trim()
-                    );
-                    setMpesaModalGuest(null);
-                    setMpesaCodeInput('');
-                  }}
-                  className="rounded-xl bg-[#1A6BFF] hover:bg-[#2B7FFF] disabled:opacity-45 px-5 py-2 text-xs font-extrabold text-white shadow-sm transition"
-                >
-                  Submit for Verification
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
     </div>
   );
 };

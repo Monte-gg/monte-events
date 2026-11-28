@@ -1414,10 +1414,8 @@ function MonteAppContent() {
     );
     void updateRoomOnApi(eventId, updates);
     showToast(
-      updates.payoutType === 'pochi_manual'
-        ? 'Updated to Pochi la Biashara (Manual · Zero Fee)!'
-        : updates.payoutType === 'room_wallet'
-        ? 'Updated to M-PESA Instant (Room Wallet)!'
+      updates.hostMpesaPhone
+        ? 'Host M-PESA payout phone updated!'
         : 'Room settings updated!'
     );
   };

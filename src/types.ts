@@ -23,7 +23,7 @@ export interface Friend {
 
 export type MpesaType = 'phone' | 'till' | 'paybill' | 'pochi';
 
-export type PayoutType = 'room_wallet' | 'pochi_manual';
+export type PayoutType = 'room_wallet';
 
 export type PayoutTransferStatus =
   | 'PENDING'

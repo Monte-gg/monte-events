@@ -10,6 +10,19 @@ export function isProwlpayConfigured() {
 }
 
 /**
+ * Normalize Kenyan M-PESA phone numbers (+2547..., 2547..., 07..., 01..., 7..., 1...)
+ * to 2547XXXXXXXX / 2541XXXXXXXX format.
+ */
+export function normalizeKenyanPhone(rawPhone = '') {
+  const cleaned = String(rawPhone).replace(/[\s\-()]/g, '');
+  if (/^\+254(7|1)\d{8}$/.test(cleaned)) return cleaned.slice(1);
+  if (/^254(7|1)\d{8}$/.test(cleaned)) return cleaned;
+  if (/^0(7|1)\d{8}$/.test(cleaned)) return `254${cleaned.slice(1)}`;
+  if (/^(7|1)\d{8}$/.test(cleaned)) return `254${cleaned}`;
+  return null;
+}
+
+/**
  * Transparent customer service fee tiers (KES) so B2C withdrawal fees are self-funded.
  */
 export function calculateServiceFee(ticketAmount) {
