@@ -48,8 +48,21 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
   const [mpesaReceipt, setMpesaReceipt] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(75);
 
+  const isDirectPayout =
+    event.payoutType === 'till_direct' ||
+    event.payoutType === 'paybill_direct' ||
+    event.payoutType === 'bank_direct';
+  const directMethodLabel =
+    event.payoutType === 'till_direct'
+      ? 'Host M-PESA Till'
+      : event.payoutType === 'paybill_direct'
+      ? 'Host M-PESA Paybill'
+      : event.payoutType === 'bank_direct'
+      ? 'Host Bank Account'
+      : 'Room Wallet';
+
   const ticketAmount = Math.round(Number(event.costPerPerson || 0));
-  const serviceFee = calculateServiceFee(ticketAmount);
+  const serviceFee = isDirectPayout ? 0 : calculateServiceFee(ticketAmount);
   const totalCharged = ticketAmount + serviceFee;
 
   const pollIntervalRef = useRef<number | null>(null);
@@ -232,33 +245,55 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
                 </span>
                 <span className="font-bold text-[#0A1E5C] dark:text-white truncate max-w-[65%] text-right">
                   {event.mpesaName || event.createdBy}
-                  {event.mpesaNumber ? ` (${event.mpesaNumber})` : ''}
+                  {isDirectPayout && event.payoutAccount
+                    ? ` · ${directMethodLabel} (${event.payoutAccount})`
+                    : event.mpesaNumber
+                    ? ` (${event.mpesaNumber})`
+                    : ''}
                 </span>
               </div>
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-[#0A1E5C]/60 dark:text-white/60">
-                  Event Contribution
-                </span>
-                <span className="font-extrabold text-[#0A1E5C] dark:text-white">
-                  {formatKES(ticketAmount)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-[#0A1E5C]/60 dark:text-white/60">
-                  Service Fee
-                </span>
-                <span className="font-bold text-[#0A1E5C]/85 dark:text-white/85">
-                  {formatKES(serviceFee)}
-                </span>
-              </div>
-              <div className="pt-2 border-t border-[#D6E6FF] dark:border-[#2B7FFF]/20 flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70">
-                  Total to Pay
-                </span>
-                <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
-                  {formatKES(totalCharged)}
-                </span>
-              </div>
+              {isDirectPayout ? (
+                <div className="pt-2 border-t border-[#D6E6FF] dark:border-[#2B7FFF]/20 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70">
+                      Total: {formatKES(ticketAmount)} · Zero Service Fee
+                    </span>
+                    <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Direct to {directMethodLabel}
+                    </p>
+                  </div>
+                  <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+                    {formatKES(ticketAmount)}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#0A1E5C]/60 dark:text-white/60">
+                      Event Contribution
+                    </span>
+                    <span className="font-extrabold text-[#0A1E5C] dark:text-white">
+                      {formatKES(ticketAmount)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#0A1E5C]/60 dark:text-white/60">
+                      Service Fee
+                    </span>
+                    <span className="font-bold text-[#0A1E5C]/85 dark:text-white/85">
+                      {formatKES(serviceFee)}
+                    </span>
+                  </div>
+                  <div className="pt-2 border-t border-[#D6E6FF] dark:border-[#2B7FFF]/20 flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70">
+                      Total to Pay
+                    </span>
+                    <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+                      {formatKES(totalCharged)}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* STAGE 1: FORM */}

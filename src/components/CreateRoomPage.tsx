@@ -1,7 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Building2,
   Calendar,
   CalendarPlus,
   Check,
@@ -9,14 +11,17 @@ import {
   Crosshair,
   ExternalLink,
   Image as ImageIcon,
+  Landmark,
   Link2,
   Loader2,
   MapPin,
   Mic2,
   Plus,
   Receipt,
+  ShieldCheck,
   Smartphone,
   Sparkles,
+  Store,
   Tag,
   Trash2,
   UploadCloud,
@@ -34,9 +39,15 @@ import {
   Guest,
   MainGuest,
   MonteEvent,
+  PayoutType,
   SubEvent,
 } from '../types';
 import { uploadFileToStorage } from '../lib/monteService';
+import { supabase } from '../lib/supabase';
+import {
+  fetchDirectUnlockStatusOnApi,
+  initiateDirectUnlockOnApi,
+} from '../lib/api';
 import { ThemeToggle } from './ThemeToggle';
 import { EASE_SKIPER, SPRING_POP } from './MotionPrimitives';
 
@@ -180,9 +191,35 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   const [manualName, setManualName] = useState('');
   const [manualPhone, setManualPhone] = useState('');
   const [manualEmail, setManualEmail] = useState('');
+  const [payoutType, setPayoutType] = useState<PayoutType>('room_wallet');
   const [mpesaNumber, setMpesaNumber] = useState('');
   const [mpesaName, setMpesaName] = useState(creatorName);
+  const [payoutAccount, setPayoutAccount] = useState('');
+  const [payoutReference, setPayoutReference] = useState('');
+  const [unlockPhone, setUnlockPhone] = useState('');
+  const [unlockStage, setUnlockStage] = useState<
+    'idle' | 'initiating' | 'waiting_pin' | 'error'
+  >('idle');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlockSecondsLeft, setUnlockSecondsLeft] = useState(75);
+  const unlockPollRef = useRef<number | null>(null);
+  const unlockCountdownRef = useRef<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const clearUnlockTimers = () => {
+    if (unlockPollRef.current !== null) {
+      window.clearInterval(unlockPollRef.current);
+      unlockPollRef.current = null;
+    }
+    if (unlockCountdownRef.current !== null) {
+      window.clearInterval(unlockCountdownRef.current);
+      unlockCountdownRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearUnlockTimers();
+  }, []);
 
   const inviteCode = useMemo(
     () => `MONTE-${Math.random().toString(36).substring(2, 7).toUpperCase()}`,
@@ -355,8 +392,12 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
     return '';
   }, [location, locationPinUrl]);
 
-  const handleSubmit = async () => {
-    if (isCreating) return;
+  const isDirectPayout = payoutType !== 'room_wallet';
+
+  const finalizeRoomCreation = async (directUnlock?: {
+    prowlpayChannelId: string;
+    directUnlockReference: string;
+  }) => {
     setIsCreating(true);
     try {
       const finalName =
@@ -416,6 +457,9 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
       }
 
       const cleanPhone = mpesaNumber.trim();
+      const cleanAccount = payoutAccount.trim();
+      const cleanRef = payoutType === 'paybill_direct' ? payoutReference.trim() : '';
+
       const newEvent: MonteEvent = {
         id: eventId,
         name: finalName,
@@ -439,11 +483,22 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
         createdBy: creatorName,
         hostId: creatorId || undefined,
         hostEmail: creatorEmail || undefined,
-        mpesaType: 'phone',
-        mpesaNumber: cleanPhone || undefined,
+        mpesaType:
+          payoutType === 'till_direct'
+            ? 'till'
+            : payoutType === 'paybill_direct'
+            ? 'paybill'
+            : 'phone',
+        mpesaNumber: isDirectPayout ? cleanAccount || undefined : cleanPhone || undefined,
+        mpesaAccount: cleanRef || undefined,
         mpesaName: mpesaName.trim() || creatorName,
-        payoutType: 'room_wallet',
-        hostMpesaPhone: cleanPhone || undefined,
+        payoutType,
+        hostMpesaPhone: isDirectPayout ? unlockPhone.trim() || undefined : cleanPhone || undefined,
+        payoutAccount: isDirectPayout ? cleanAccount || undefined : undefined,
+        payoutReference: cleanRef || undefined,
+        prowlpayChannelId: directUnlock?.prowlpayChannelId || null,
+        directUnlockPaid: Boolean(directUnlock?.prowlpayChannelId),
+        directUnlockReference: directUnlock?.directUnlockReference || undefined,
         activities,
         mainGuests,
         subEvents,
@@ -456,6 +511,123 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
     } finally {
       setIsCreating(false);
     }
+  };
+
+  const handleSubmit = async () => {
+    if (isCreating || unlockStage === 'initiating' || unlockStage === 'waiting_pin') return;
+
+    // Option 1: Free Room Wallet — create immediately at KES 0
+    if (!isDirectPayout) {
+      await finalizeRoomCreation();
+      return;
+    }
+
+    // Options 2-4: Direct Till / Paybill / Bank — requires KES 40 one-time unlock STK Push
+    const cleanAccount = payoutAccount.trim();
+    const cleanRef = payoutReference.trim();
+    const cleanUnlockPhone = unlockPhone.trim();
+    const cleanLabel = mpesaName.trim() || creatorName || 'Monte Host';
+
+    if (!cleanAccount) {
+      setUnlockError(
+        payoutType === 'till_direct'
+          ? 'Please enter your M-PESA Till Number.'
+          : payoutType === 'paybill_direct'
+          ? 'Please enter your M-PESA Paybill Number.'
+          : 'Please enter your Bank Account Number.'
+      );
+      setUnlockStage('error');
+      return;
+    }
+    if (payoutType === 'paybill_direct' && !cleanRef) {
+      setUnlockError('Please enter your Paybill Account Number / Reference.');
+      setUnlockStage('error');
+      return;
+    }
+    if (!cleanUnlockPhone || cleanUnlockPhone.length < 9) {
+      setUnlockError('Enter your M-PESA phone number (07... / 01...) to pay the KES 40 unlock fee.');
+      setUnlockStage('error');
+      return;
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      setUnlockError('Please sign in first to pay the KES 40 Direct Unlock fee.');
+      setUnlockStage('error');
+      return;
+    }
+
+    const method: 'TILL' | 'PAYBILL' | 'BANK' =
+      payoutType === 'till_direct'
+        ? 'TILL'
+        : payoutType === 'paybill_direct'
+        ? 'PAYBILL'
+        : 'BANK';
+
+    setUnlockError(null);
+    setUnlockStage('initiating');
+
+    const initRes = await initiateDirectUnlockOnApi({
+      accessToken,
+      phone: cleanUnlockPhone,
+      method,
+      account: cleanAccount,
+      reference: method === 'PAYBILL' ? cleanRef : undefined,
+      label: cleanLabel,
+    });
+
+    if (!initRes.success || !initRes.reference) {
+      setUnlockError(initRes.error || 'Could not send KES 40 M-PESA prompt. Please try again.');
+      setUnlockStage('error');
+      return;
+    }
+
+    const unlockRef = initRes.reference;
+    setUnlockStage('waiting_pin');
+    setUnlockSecondsLeft(75);
+    clearUnlockTimers();
+
+    let elapsed = 0;
+    unlockCountdownRef.current = window.setInterval(() => {
+      setUnlockSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    unlockPollRef.current = window.setInterval(async () => {
+      elapsed += 3;
+      const statusRes = await fetchDirectUnlockStatusOnApi(unlockRef, {
+        method,
+        account: cleanAccount,
+        accountReference: method === 'PAYBILL' ? cleanRef : undefined,
+        label: cleanLabel,
+      });
+
+      if (statusRes.success && statusRes.status === 'paid' && statusRes.prowlpayChannelId) {
+        clearUnlockTimers();
+        setUnlockStage('idle');
+        onShowToast('KES 40 Unlock confirmed! Direct payout channel activated.');
+        await finalizeRoomCreation({
+          prowlpayChannelId: statusRes.prowlpayChannelId,
+          directUnlockReference: unlockRef,
+        });
+        return;
+      }
+
+      if (statusRes.status === 'failed') {
+        clearUnlockTimers();
+        setUnlockError(
+          statusRes.error || 'KES 40 M-PESA unlock payment was cancelled or failed. Please try again.'
+        );
+        setUnlockStage('error');
+        return;
+      }
+
+      if (elapsed >= 75) {
+        clearUnlockTimers();
+        setUnlockError('Timed out waiting for KES 40 M-PESA confirmation. Please try again.');
+        setUnlockStage('error');
+      }
+    }, 3000);
   };
 
   return (
@@ -1279,37 +1451,234 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                 )}
               </div>
 
-              {/* Single Clean Host M-PESA Payout (Room Wallet) Card */}
-              <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-[#F0F6FF]/70 to-white dark:from-emerald-500/15 dark:via-[#0B1A3A] dark:to-[#13224A] p-4 space-y-3">
+              {/* Unified 100% ProwlPay Host Payout Selector (4 Clean Pills) */}
+              <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-[#F0F6FF]/70 to-white dark:from-emerald-500/15 dark:via-[#0B1A3A] dark:to-[#13224A] p-4 space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 text-sm font-extrabold text-[#0A1E5C] dark:text-white">
                     <Wallet className="h-4 w-4 text-emerald-500" />
-                    Host M-PESA Payout (Room Wallet)
+                    Host Payout Details
                   </div>
-                  <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                    <ShieldCheck className="h-3 w-3" />
                     100% Verified STK Push · ProwlPay
                   </span>
                 </div>
-                <p className="text-xs text-[#0A1E5C]/70 dark:text-white/70 leading-relaxed">
-                  Guests pay via verified M-PESA STK Push into this room&apos;s wallet. Once everyone has paid, withdraw the full balance straight to your M-PESA.
-                </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
-                  <input
-                    type="tel"
-                    value={mpesaNumber}
-                    onChange={(e) => setMpesaNumber(e.target.value)}
-                    placeholder="Host M-PESA Phone (e.g. 0712 345 678)"
-                    className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={mpesaName}
-                    onChange={(e) => setMpesaName(e.target.value)}
-                    placeholder="Host / Recipient Name"
-                    className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
-                  />
+                {/* 4 Clean Payout Pills */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'room_wallet' as PayoutType,
+                        title: 'M-PESA Phone (Room Wallet)',
+                        badge: 'FREE',
+                        badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                        subtitle:
+                          'Free for hosts. Guests pay via STK Push into your Room Wallet; withdraw straight to M-PESA when full.',
+                        icon: Smartphone,
+                      },
+                      {
+                        id: 'till_direct' as PayoutType,
+                        title: 'M-PESA Till (Direct)',
+                        badge: 'KES 40 unlock',
+                        badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                        subtitle:
+                          'Guest payments go straight to your Till — no withdrawal needed. One-time KES 40 setup fee.',
+                        icon: Store,
+                      },
+                      {
+                        id: 'paybill_direct' as PayoutType,
+                        title: 'M-PESA Paybill (Direct)',
+                        badge: 'KES 40 unlock',
+                        badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                        subtitle:
+                          'Guest payments go straight to your Paybill — no withdrawal needed. One-time KES 40 setup fee.',
+                        icon: Building2,
+                      },
+                      {
+                        id: 'bank_direct' as PayoutType,
+                        title: 'Bank Account (Direct)',
+                        badge: 'KES 40 unlock',
+                        badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                        subtitle:
+                          'Guest payments route directly to your bank (when enabled on ProwlPay). One-time KES 40 setup fee.',
+                        icon: Landmark,
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    const active = payoutType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setPayoutType(opt.id);
+                          setUnlockError(null);
+                          if (unlockStage === 'error') setUnlockStage('idle');
+                        }}
+                        className={`rounded-2xl border p-3 text-left transition ${
+                          active
+                            ? 'border-emerald-500 bg-white dark:bg-[#13224A] shadow-sm ring-1 ring-emerald-500/40'
+                            : 'border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white/60 dark:bg-[#0B1A3A]/70 hover:border-emerald-500/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0A1E5C] dark:text-white">
+                            <Icon
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                active ? 'text-emerald-500' : 'text-[#1A6BFF] dark:text-[#2B7FFF]'
+                              }`}
+                            />
+                            {opt.title}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${opt.badgeClass}`}
+                          >
+                            {opt.badge}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-[#0A1E5C]/65 dark:text-white/65">
+                          {opt.subtitle}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
+
+                {/* Dynamic Inputs for Selected Payout Mode */}
+                {payoutType === 'room_wallet' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                    <input
+                      type="tel"
+                      value={mpesaNumber}
+                      onChange={(e) => setMpesaNumber(e.target.value)}
+                      placeholder="Host M-PESA Phone (07... / 01...)"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={mpesaName}
+                      onChange={(e) => setMpesaName(e.target.value)}
+                      placeholder="Host Name"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {payoutType === 'till_direct' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+                    <input
+                      type="text"
+                      value={payoutAccount}
+                      onChange={(e) => setPayoutAccount(e.target.value)}
+                      placeholder="Till Number (e.g. 543210)"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={mpesaName}
+                      onChange={(e) => setMpesaName(e.target.value)}
+                      placeholder="Business / Recipient Name"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="tel"
+                      value={unlockPhone}
+                      onChange={(e) => setUnlockPhone(e.target.value)}
+                      placeholder="Your M-PESA Phone (KES 40 unlock)"
+                      className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {payoutType === 'paybill_direct' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                    <input
+                      type="text"
+                      value={payoutAccount}
+                      onChange={(e) => setPayoutAccount(e.target.value)}
+                      placeholder="Paybill Number (e.g. 400200)"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={payoutReference}
+                      onChange={(e) => setPayoutReference(e.target.value)}
+                      placeholder="Account Number / Reference"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={mpesaName}
+                      onChange={(e) => setMpesaName(e.target.value)}
+                      placeholder="Recipient Name"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="tel"
+                      value={unlockPhone}
+                      onChange={(e) => setUnlockPhone(e.target.value)}
+                      placeholder="Your M-PESA Phone (KES 40 unlock)"
+                      className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {payoutType === 'bank_direct' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+                    <input
+                      type="text"
+                      value={payoutAccount}
+                      onChange={(e) => setPayoutAccount(e.target.value)}
+                      placeholder="Bank Account Number"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={mpesaName}
+                      onChange={(e) => setMpesaName(e.target.value)}
+                      placeholder="Account Name"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="tel"
+                      value={unlockPhone}
+                      onChange={(e) => setUnlockPhone(e.target.value)}
+                      placeholder="Your M-PESA Phone (KES 40 unlock)"
+                      className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {/* Live KES 40 Unlock Status Banner */}
+                {unlockStage === 'waiting_pin' && (
+                  <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                      <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                      <span>
+                        Check your phone and enter M-PESA PIN for KES 40… ({unlockSecondsLeft}s)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearUnlockTimers();
+                        setUnlockStage('idle');
+                      }}
+                      className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 underline shrink-0"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                {unlockError && (
+                  <div className="rounded-xl border border-red-400/40 bg-red-500/10 px-3.5 py-2.5 text-xs font-semibold text-red-600 dark:text-red-400 flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{unlockError}</span>
+                  </div>
+                )}
               </div>
 
               {/* Invite Link Box */}
@@ -1359,18 +1728,41 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  disabled={isCreating}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] disabled:opacity-60 px-7 py-3.5 text-sm font-extrabold text-white shadow-monte transition active:scale-95"
+                  disabled={
+                    isCreating ||
+                    unlockStage === 'initiating' ||
+                    unlockStage === 'waiting_pin'
+                  }
+                  className={`inline-flex items-center gap-2 rounded-2xl disabled:opacity-60 px-7 py-3.5 text-sm font-extrabold text-white shadow-monte transition active:scale-95 ${
+                    isDirectPayout
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-[#1A6BFF] hover:bg-[#2B7FFF]'
+                  }`}
                 >
-                  {isCreating ? (
+                  {unlockStage === 'initiating' ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Creating Room &amp; Flyer…
+                      Sending KES 40 Prompt…
+                    </>
+                  ) : unlockStage === 'waiting_pin' ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Waiting for M-PESA PIN…
+                    </>
+                  ) : isCreating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Creating Room…
+                    </>
+                  ) : isDirectPayout ? (
+                    <>
+                      <Smartphone className="h-4 w-4" />
+                      Pay KES 40 &amp; Create Room
                     </>
                   ) : (
                     <>
                       <Sparkles className="h-4 w-4" />
-                      Create Room &amp; Generate Flyer
+                      Create Event Room
                     </>
                   )}
                 </button>

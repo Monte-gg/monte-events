@@ -97,9 +97,11 @@ interface RawRoom {
   mpesa_account?: string | null;
   mpesa_name?: string | null;
   payout_type?: PayoutType | null;
-  payhero_channel_id?: number | null;
-  payout_short_code?: string | null;
-  payout_account_number?: string | null;
+  prowlpay_channel_id?: string | null;
+  payout_account?: string | null;
+  payout_reference?: string | null;
+  direct_unlock_paid?: boolean | null;
+  direct_unlock_reference?: string | null;
   wallet_balance?: number | null;
   wallet_withdrawn?: number | null;
   host_mpesa_phone?: string | null;
@@ -206,13 +208,12 @@ function mapRoom(r: RawRoom): MonteEvent {
     mpesaNumber: r.mpesa_number || undefined,
     mpesaAccount: r.mpesa_account || undefined,
     mpesaName: r.mpesa_name || undefined,
-    payoutType: r.payout_type || undefined,
-    payheroChannelId:
-      r.payhero_channel_id !== null && r.payhero_channel_id !== undefined
-        ? Number(r.payhero_channel_id)
-        : null,
-    payoutShortCode: r.payout_short_code || undefined,
-    payoutAccountNumber: r.payout_account_number || undefined,
+    payoutType: r.payout_type || 'room_wallet',
+    prowlpayChannelId: r.prowlpay_channel_id || null,
+    payoutAccount: r.payout_account || undefined,
+    payoutReference: r.payout_reference || undefined,
+    directUnlockPaid: Boolean(r.direct_unlock_paid),
+    directUnlockReference: r.direct_unlock_reference || undefined,
     walletBalance: Number(r.wallet_balance || 0),
     walletWithdrawn: Number(r.wallet_withdrawn || 0),
     hostMpesaPhone: r.host_mpesa_phone || undefined,
@@ -312,6 +313,11 @@ export async function createRoomOnApi(
         mpesa_name: event.mpesaName || null,
         payout_type: event.payoutType || 'room_wallet',
         host_mpesa_phone: event.hostMpesaPhone || event.mpesaNumber || null,
+        prowlpay_channel_id: event.prowlpayChannelId || null,
+        payout_account: event.payoutAccount || null,
+        payout_reference: event.payoutReference || null,
+        direct_unlock_paid: Boolean(event.directUnlockPaid),
+        direct_unlock_reference: event.directUnlockReference || null,
         activities: event.activities || [],
         main_guests: event.mainGuests || [],
         sub_events: event.subEvents || [],
@@ -395,6 +401,11 @@ export async function updateRoomOnApi(
     mpesaName?: string;
     payoutType?: PayoutType;
     hostMpesaPhone?: string;
+    prowlpayChannelId?: string | null;
+    payoutAccount?: string;
+    payoutReference?: string;
+    directUnlockPaid?: boolean;
+    directUnlockReference?: string;
   }
 ): Promise<boolean> {
   try {
@@ -422,6 +433,21 @@ export async function updateRoomOnApi(
         ...(updates.payoutType !== undefined ? { payout_type: updates.payoutType } : {}),
         ...(updates.hostMpesaPhone !== undefined
           ? { host_mpesa_phone: updates.hostMpesaPhone }
+          : {}),
+        ...(updates.prowlpayChannelId !== undefined
+          ? { prowlpay_channel_id: updates.prowlpayChannelId }
+          : {}),
+        ...(updates.payoutAccount !== undefined
+          ? { payout_account: updates.payoutAccount }
+          : {}),
+        ...(updates.payoutReference !== undefined
+          ? { payout_reference: updates.payoutReference }
+          : {}),
+        ...(updates.directUnlockPaid !== undefined
+          ? { direct_unlock_paid: updates.directUnlockPaid }
+          : {}),
+        ...(updates.directUnlockReference !== undefined
+          ? { direct_unlock_reference: updates.directUnlockReference }
           : {}),
       }),
     });
@@ -832,6 +858,110 @@ export async function fetchPayheroPaymentStatusOnApi(reference: string): Promise
     };
   } catch {
     return { success: false, error: 'Network error while checking status' };
+  }
+}
+
+export async function initiateDirectUnlockOnApi(payload: {
+  accessToken: string;
+  phone: string;
+  method: 'TILL' | 'PAYBILL' | 'BANK';
+  account: string;
+  reference?: string;
+  label: string;
+}): Promise<{
+  success: boolean;
+  reference?: string;
+  providerReference?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/events/direct-unlock/initiate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${payload.accessToken}`,
+      },
+      body: JSON.stringify({
+        phone: payload.phone,
+        method: payload.method,
+        account: payload.account,
+        reference: payload.reference || '',
+        label: payload.label,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      reference?: string;
+      providerReference?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.success) {
+      return {
+        success: false,
+        error: data.error || `Could not initiate KES 40 unlock prompt (${res.status}).`,
+      };
+    }
+    return {
+      success: true,
+      reference: data.reference,
+      providerReference: data.providerReference,
+    };
+  } catch {
+    return {
+      success: false,
+      error: 'Network error contacting payment server. Please try again.',
+    };
+  }
+}
+
+export async function fetchDirectUnlockStatusOnApi(
+  reference: string,
+  channelFallback?: {
+    method: 'TILL' | 'PAYBILL' | 'BANK';
+    account: string;
+    accountReference?: string;
+    label: string;
+  }
+): Promise<{
+  success: boolean;
+  status?: 'pending' | 'paid' | 'failed';
+  prowlpayChannelId?: string | null;
+  mpesaReceipt?: string | null;
+  error?: string;
+}> {
+  try {
+    const params = new URLSearchParams();
+    if (channelFallback) {
+      params.set('method', channelFallback.method);
+      params.set('account', channelFallback.account);
+      if (channelFallback.accountReference) {
+        params.set('accountReference', channelFallback.accountReference);
+      }
+      params.set('label', channelFallback.label);
+    }
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(
+      `${API_BASE_URL}/api/events/direct-unlock/status/${encodeURIComponent(reference)}${qs}`
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      status?: 'pending' | 'paid' | 'failed';
+      prowlpayChannelId?: string | null;
+      mpesaReceipt?: string | null;
+      error?: string;
+    };
+    if (!res.ok && !data.status) {
+      return { success: false, error: data.error || 'Unlock status check failed' };
+    }
+    return {
+      success: Boolean(data.success),
+      status: data.status,
+      prowlpayChannelId: data.prowlpayChannelId || null,
+      mpesaReceipt: data.mpesaReceipt || null,
+      error: data.error,
+    };
+  } catch {
+    return { success: false, error: 'Network error while checking unlock status' };
   }
 }
 

@@ -23,7 +23,11 @@ export interface Friend {
 
 export type MpesaType = 'phone' | 'till' | 'paybill' | 'pochi';
 
-export type PayoutType = 'room_wallet';
+export type PayoutType =
+  | 'room_wallet'
+  | 'till_direct'
+  | 'paybill_direct'
+  | 'bank_direct';
 
 export type PayoutTransferStatus =
   | 'PENDING'
@@ -189,9 +193,11 @@ export interface MonteEvent {
   mpesaAccount?: string;
   mpesaName?: string;
   payoutType?: PayoutType;
-  payheroChannelId?: number | null;
-  payoutShortCode?: string;
-  payoutAccountNumber?: string;
+  prowlpayChannelId?: string | null;
+  payoutAccount?: string;
+  payoutReference?: string;
+  directUnlockPaid?: boolean;
+  directUnlockReference?: string;
   walletBalance?: number;
   walletWithdrawn?: number;
   hostMpesaPhone?: string;

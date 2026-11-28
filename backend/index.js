@@ -13,9 +13,12 @@ import {
 } from './mailer.js';
 import {
   calculateServiceFee,
+  createProwlpayPaymentChannel,
   getProwlpayB2cTopupStatus,
+  getProwlpayDirectStkStatus,
   getProwlpayTransferStatus,
   initiateProwlpayB2cTopup,
+  initiateProwlpayDirectStk,
   initiateProwlpayTransfer,
   isProwlpayConfigured,
   normalizeKenyanPhone,
@@ -304,6 +307,11 @@ app.post('/api/rooms', async (req, res) => {
       mpesa_name = null,
       payout_type = 'room_wallet',
       host_mpesa_phone = null,
+      prowlpay_channel_id = null,
+      payout_account = null,
+      payout_reference = null,
+      direct_unlock_paid = false,
+      direct_unlock_reference = null,
       activities = [],
       main_guests = [],
       sub_events = [],
@@ -343,6 +351,11 @@ app.post('/api/rooms', async (req, res) => {
       ...(mpesa_name ? { mpesa_name } : {}),
       ...(payout_type ? { payout_type } : {}),
       ...(host_mpesa_phone ? { host_mpesa_phone } : {}),
+      ...(prowlpay_channel_id ? { prowlpay_channel_id } : {}),
+      ...(payout_account ? { payout_account } : {}),
+      ...(payout_reference ? { payout_reference } : {}),
+      ...(direct_unlock_paid ? { direct_unlock_paid: true } : {}),
+      ...(direct_unlock_reference ? { direct_unlock_reference } : {}),
       ...(host_email ? { host_email } : {}),
       ...(Array.isArray(activities) && activities.length > 0 ? { activities } : {}),
       ...(Array.isArray(main_guests) && main_guests.length > 0 ? { main_guests } : {}),
@@ -451,9 +464,11 @@ app.patch('/api/rooms/:id', async (req, res) => {
       'mpesa_account',
       'mpesa_name',
       'payout_type',
-      'payhero_channel_id',
-      'payout_short_code',
-      'payout_account_number',
+      'prowlpay_channel_id',
+      'payout_account',
+      'payout_reference',
+      'direct_unlock_paid',
+      'direct_unlock_reference',
       'host_mpesa_phone',
     ];
     const updates = {};
@@ -1153,6 +1168,286 @@ app.delete('/api/account', handleDeleteAccount);
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const prowlpayPaymentsMemory = new Map();
+const directUnlockMemory = new Map();
+const DIRECT_PAYOUT_TYPES = ['till_direct', 'paybill_direct', 'bank_direct'];
+
+// 0a. POST /api/events/direct-unlock/initiate — KES 40 one-time host unlock STK Push for Direct Till/Paybill/Bank
+app.post('/api/events/direct-unlock/initiate', async (req, res) => {
+  if (!requireSupabase(res)) return;
+  if (!isProwlpayConfigured()) {
+    return res.status(503).json({
+      success: false,
+      error: 'ProwlPay is not configured on the server yet (missing PROWLPAY_API_KEY).',
+    });
+  }
+
+  try {
+    const authUser = await getAuthenticatedUser(req, res);
+    if (!authUser) return;
+
+    const { phone, method, account, reference: accountReference, label } = req.body || {};
+    const normalizedPhone = normalizeKenyanPhone(phone);
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter a valid Kenyan M-PESA phone number (e.g. 0712 345 678) to pay the KES 40 unlock fee.',
+      });
+    }
+
+    const normalizedMethod = String(method || '').trim().toUpperCase();
+    if (!['TILL', 'PAYBILL', 'BANK'].includes(normalizedMethod)) {
+      return res.status(400).json({
+        success: false,
+        error: 'method must be TILL, PAYBILL, or BANK.',
+      });
+    }
+
+    const cleanAccount = String(account || '').trim();
+    if (!cleanAccount) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please enter a valid Till, Paybill, or Bank account number.',
+      });
+    }
+
+    const cleanRef =
+      normalizedMethod === 'PAYBILL' ? String(accountReference || '').trim() : '';
+    const cleanLabel =
+      String(label || '').trim() ||
+      authUser.user_metadata?.full_name ||
+      authUser.user_metadata?.name ||
+      'Monte Host Channel';
+
+    const shortId = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const reference = `MONTE-UNLOCK-${Date.now()}-${shortId}`;
+
+    // Trigger KES 40 M-PESA STK Push into ProwlPay B2C Wallet
+    const topup = await initiateProwlpayB2cTopup({
+      phone: normalizedPhone,
+      amount: 40,
+    });
+
+    const providerReference = topup.providerReference;
+
+    const memRecord = {
+      user_id: authUser.id,
+      phone: normalizedPhone,
+      amount: 40,
+      service_fee: 0,
+      total_charged: 40,
+      reference,
+      provider: 'prowlpay_b2c_topup',
+      provider_reference: providerReference,
+      payment_purpose: 'host_direct_unlock',
+      status: 'pending',
+      mpesa_receipt: null,
+      method: normalizedMethod,
+      account: cleanAccount,
+      account_reference: cleanRef,
+      label: cleanLabel,
+      prowlpay_channel_id: null,
+      channel_error: null,
+    };
+    directUnlockMemory.set(reference, memRecord);
+
+    try {
+      const fullInsert = {
+        user_id: authUser.id,
+        amount: 40,
+        service_fee: 0,
+        total_charged: 40,
+        phone: normalizedPhone,
+        reference,
+        provider: 'prowlpay_b2c_topup',
+        provider_reference: providerReference,
+        payment_purpose: 'host_direct_unlock',
+        status: 'pending',
+      };
+      let { error: insertErr } = await supabase.from('payments').insert(fullInsert);
+      if (insertErr && /column .* does not exist/i.test(insertErr.message || '')) {
+        const retry = await supabase.from('payments').insert({
+          user_id: authUser.id,
+          amount: 40,
+          phone: normalizedPhone,
+          reference,
+          provider: 'prowlpay_b2c_topup',
+          status: 'pending',
+        });
+        insertErr = retry.error;
+      }
+      if (insertErr) {
+        console.warn('[prowlpay] direct-unlock payments insert warning:', insertErr.message);
+      }
+    } catch (dbErr) {
+      console.warn('[prowlpay] direct-unlock payments insert skipped:', dbErr?.message);
+    }
+
+    return res.json({
+      success: true,
+      reference,
+      providerReference,
+    });
+  } catch (err) {
+    console.error('POST /api/events/direct-unlock/initiate failed:', err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.message || 'Failed to initiate KES 40 Direct Unlock STK Push.',
+    });
+  }
+});
+
+// 0b. GET /api/events/direct-unlock/status/:reference — Poll KES 40 unlock & register ProwlPay Payment Channel
+app.get('/api/events/direct-unlock/status/:reference', async (req, res) => {
+  try {
+    const reference = String(req.params.reference || '').trim();
+    if (!reference) {
+      return res.status(400).json({ success: false, error: 'Reference is required.' });
+    }
+
+    const memRec = directUnlockMemory.get(reference) || null;
+    let dbRec = null;
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('payments')
+          .select('*')
+          .eq('reference', reference)
+          .maybeSingle();
+        if (data) dbRec = data;
+      } catch {
+        // Fallback to memory
+      }
+    }
+
+    const record = dbRec || memRec;
+    if (!record) {
+      return res.status(404).json({ success: false, error: 'Unlock payment not found.' });
+    }
+
+    // If already paid & channel created, return immediately (idempotent)
+    if (memRec?.status === 'paid' && memRec?.prowlpay_channel_id) {
+      return res.json({
+        success: true,
+        status: 'paid',
+        prowlpayChannelId: memRec.prowlpay_channel_id,
+        mpesaReceipt: memRec.mpesa_receipt || null,
+      });
+    }
+
+    let currentStatus = String(record.status || 'pending').toLowerCase();
+    let mpesaReceipt = record.mpesa_receipt || memRec?.mpesa_receipt || null;
+    const providerRef = record.provider_reference || memRec?.provider_reference || null;
+
+    if (currentStatus === 'pending' && providerRef && isProwlpayConfigured()) {
+      try {
+        const remote = await getProwlpayB2cTopupStatus(providerRef);
+        const remoteStatus = remote.status;
+
+        if (['COMPLETED', 'SUCCESS', 'PAID'].includes(remoteStatus)) {
+          const finalReceipt = remote.mpesaReceipt || providerRef || reference;
+          mpesaReceipt = finalReceipt;
+          currentStatus = 'paid';
+
+          if (supabase && dbRec) {
+            await supabase
+              .from('payments')
+              .update({ status: 'paid', mpesa_receipt: finalReceipt })
+              .eq('reference', reference)
+              .eq('status', 'pending');
+          }
+          if (memRec) {
+            memRec.status = 'paid';
+            memRec.mpesa_receipt = finalReceipt;
+            directUnlockMemory.set(reference, memRec);
+          }
+        } else if (['FAILED', 'CANCELLED', 'CANCELED'].includes(remoteStatus)) {
+          currentStatus = 'failed';
+          if (memRec) {
+            memRec.status = 'failed';
+            directUnlockMemory.set(reference, memRec);
+          }
+          if (supabase && dbRec) {
+            await supabase
+              .from('payments')
+              .update({ status: 'failed' })
+              .eq('reference', reference)
+              .eq('status', 'pending');
+          }
+        }
+      } catch (pollErr) {
+        console.warn('[prowlpay] direct-unlock status poll warning:', pollErr?.message);
+      }
+    }
+
+    if (currentStatus === 'paid') {
+      // Register the ProwlPay channel once if not already registered
+      if (!memRec?.prowlpay_channel_id) {
+        const method =
+          memRec?.method || String(req.query.method || '').trim().toUpperCase();
+        const account =
+          memRec?.account || String(req.query.account || '').trim();
+        const accountReference =
+          memRec?.account_reference || String(req.query.accountReference || '').trim();
+        const label =
+          memRec?.label || String(req.query.label || 'Monte Host Channel').trim();
+
+        if (!method || !account) {
+          return res.status(400).json({
+            success: false,
+            status: 'paid',
+            error: 'Unlock payment succeeded, but channel details are missing.',
+          });
+        }
+
+        try {
+          const channel = await createProwlpayPaymentChannel({
+            label,
+            method,
+            account,
+            reference: method === 'PAYBILL' ? accountReference : undefined,
+          });
+          if (memRec) {
+            memRec.prowlpay_channel_id = channel.id;
+            directUnlockMemory.set(reference, memRec);
+          }
+          return res.json({
+            success: true,
+            status: 'paid',
+            prowlpayChannelId: channel.id,
+            mpesaReceipt,
+          });
+        } catch (chErr) {
+          return res.status(chErr.statusCode || 502).json({
+            success: false,
+            status: 'failed',
+            error:
+              chErr.message ||
+              'Unlock payment succeeded, but registering your ProwlPay channel failed.',
+          });
+        }
+      }
+
+      return res.json({
+        success: true,
+        status: 'paid',
+        prowlpayChannelId: memRec.prowlpay_channel_id,
+        mpesaReceipt,
+      });
+    }
+
+    return res.json({
+      success: true,
+      status: currentStatus,
+      mpesaReceipt,
+    });
+  } catch (err) {
+    console.error('GET /api/events/direct-unlock/status/:reference failed:', err);
+    return res.status(500).json({
+      success: false,
+      error: err.message || 'Failed to check Direct Unlock status.',
+    });
+  }
+});
 
 async function confirmAttendeePayment({
   eventId,
@@ -1239,7 +1534,7 @@ async function confirmAttendeePayment({
   }
 }
 
-// 1. POST /api/payments/stk-push — Authenticated ProwlPay B2C Wallet Top-Up STK Push
+// 1. POST /api/payments/stk-push — Unified 100% ProwlPay STK Push (Room Wallet B2C Top-Up OR Direct Till/Paybill/Bank)
 app.post('/api/payments/stk-push', async (req, res) => {
   if (!requireSupabase(res)) return;
   if (!isProwlpayConfigured()) {
@@ -1278,8 +1573,15 @@ app.post('/api/payments/stk-push', async (req, res) => {
       });
     }
 
-    const serviceFee = calculateServiceFee(ticketAmount);
-    const totalCharged = ticketAmount + serviceFee;
+    // Look up event in Supabase to determine payout_type & channel
+    let loadedEvent = null;
+    if (UUID_RE.test(String(eventId))) {
+      const loaded = await loadEventForWallet(String(eventId));
+      loadedEvent = loaded?.event || null;
+    }
+
+    const payoutType = String(loadedEvent?.payout_type || 'room_wallet').toLowerCase();
+    const isDirectPayout = DIRECT_PAYOUT_TYPES.includes(payoutType);
 
     const resolvedName =
       String(customerName || '').trim() ||
@@ -1291,13 +1593,62 @@ app.post('/api/payments/stk-push', async (req, res) => {
     const shortId = Math.random().toString(36).substring(2, 8).toUpperCase();
     const reference = `MONTE-${Date.now()}-${shortId}`;
 
-    // Trigger ProwlPay B2C Wallet Top-Up STK Push for totalCharged
-    const topup = await initiateProwlpayB2cTopup({
-      phone: normalizedPhone,
-      amount: totalCharged,
-    });
+    let provider = 'prowlpay_b2c_topup';
+    let providerReference = '';
+    let serviceFee = 0;
+    let totalCharged = ticketAmount;
 
-    const providerReference = topup.providerReference;
+    if (isDirectPayout) {
+      const channelId = String(loadedEvent?.prowlpay_channel_id || '').trim();
+      const unlockPaid = Boolean(loadedEvent?.direct_unlock_paid);
+      if (!channelId || !unlockPaid) {
+        return res.status(400).json({
+          success: false,
+          error:
+            'This room’s Direct M-PESA payout channel has not been unlocked yet. Ask the host to complete the KES 40 Direct Unlock or switch to Room Wallet.',
+        });
+      }
+
+      const shortRef = `MNT${Date.now().toString(36).slice(-5).toUpperCase()}${shortId.slice(0, 4)}`.slice(0, 12);
+      const eventTitle = String(loadedEvent?.title || loadedEvent?.name || 'Monte Event').slice(0, 30);
+
+      try {
+        const directStk = await initiateProwlpayDirectStk({
+          phone: normalizedPhone,
+          amount: ticketAmount,
+          reference: shortRef,
+          description: eventTitle,
+          paymentChannelId: channelId,
+        });
+        provider = 'prowlpay_direct_stk';
+        providerReference = directStk.id;
+        serviceFee = 0;
+        totalCharged = ticketAmount;
+      } catch (directErr) {
+        const rawMsg = String(directErr?.message || '');
+        if (directErr?.httpStatus === 400 || /DARAJA_BANK_STK_ENABLED|BANK/i.test(rawMsg)) {
+          return res.status(400).json({
+            success: false,
+            error:
+              payoutType === 'bank_direct'
+                ? 'Direct Bank STK Push is not currently enabled on ProwlPay for this account. Please switch the room to M-PESA Till, Paybill, or M-PESA Phone (Room Wallet).'
+                : `Direct STK Push could not be started (${rawMsg}). Try M-PESA Till, Paybill, or M-PESA Phone (Room Wallet).`,
+          });
+        }
+        throw directErr;
+      }
+    } else {
+      // Room Wallet (FREE for host, transparent tiered service fee for guest)
+      serviceFee = calculateServiceFee(ticketAmount);
+      totalCharged = ticketAmount + serviceFee;
+
+      const topup = await initiateProwlpayB2cTopup({
+        phone: normalizedPhone,
+        amount: totalCharged,
+      });
+      provider = 'prowlpay_b2c_topup';
+      providerReference = topup.providerReference;
+    }
 
     // Store pending payment record in memory + Supabase payments table
     const memoryRecord = {
@@ -1310,8 +1661,9 @@ app.post('/api/payments/stk-push', async (req, res) => {
       total_charged: totalCharged,
       phone: normalizedPhone,
       reference,
-      provider: 'prowlpay_b2c_topup',
+      provider,
       provider_reference: providerReference,
+      payment_purpose: 'guest_ticket',
       status: 'pending',
       mpesa_receipt: null,
     };
@@ -1326,8 +1678,9 @@ app.post('/api/payments/stk-push', async (req, res) => {
         total_charged: totalCharged,
         phone: normalizedPhone,
         reference,
-        provider: 'prowlpay_b2c_topup',
+        provider,
         provider_reference: providerReference,
+        payment_purpose: 'guest_ticket',
         status: 'pending',
       };
       let { error: insertErr } = await supabase.from('payments').insert(fullInsert);
@@ -1338,7 +1691,7 @@ app.post('/api/payments/stk-push', async (req, res) => {
           amount: ticketAmount,
           phone: normalizedPhone,
           reference,
-          provider: 'prowlpay_b2c_topup',
+          provider,
           status: 'pending',
         });
         insertErr = retry.error;
@@ -1354,6 +1707,7 @@ app.post('/api/payments/stk-push', async (req, res) => {
       success: true,
       reference,
       providerReference,
+      provider,
       ticketAmount,
       serviceFee,
       totalCharged,
@@ -1367,7 +1721,7 @@ app.post('/api/payments/stk-push', async (req, res) => {
   }
 });
 
-// 2. GET /api/payments/status/:reference — Poll ProwlPay B2C Top-Up status & credit Room Wallet
+// 2. GET /api/payments/status/:reference — Poll ProwlPay status (B2C Top-Up OR Direct STK) & credit Room Wallet if applicable
 app.get('/api/payments/status/:reference', async (req, res) => {
   try {
     const reference = String(req.params.reference || '').trim();
@@ -1398,10 +1752,16 @@ app.get('/api/payments/status/:reference', async (req, res) => {
 
     let currentStatus = String(record.status || 'pending').toLowerCase();
     let mpesaReceipt = record.mpesa_receipt || null;
+    const provider = String(
+      record.provider || memRec?.provider || 'prowlpay_b2c_topup'
+    ).toLowerCase();
     const ticketAmount = Math.round(Number(record.amount || 0));
-    const serviceFee = Number.isFinite(Number(record.service_fee))
-      ? Math.round(Number(record.service_fee))
-      : calculateServiceFee(ticketAmount);
+    const serviceFee =
+      provider === 'prowlpay_direct_stk'
+        ? 0
+        : Number.isFinite(Number(record.service_fee))
+        ? Math.round(Number(record.service_fee))
+        : calculateServiceFee(ticketAmount);
     const totalCharged =
       Number(record.total_charged || 0) > 0
         ? Math.round(Number(record.total_charged))
@@ -1409,10 +1769,13 @@ app.get('/api/payments/status/:reference', async (req, res) => {
     const providerRef =
       record.provider_reference || memRec?.provider_reference || null;
 
-    // Poll ProwlPay B2C Top-Up status when still pending
+    // Poll ProwlPay status when still pending
     if (currentStatus === 'pending' && providerRef && isProwlpayConfigured()) {
       try {
-        const remote = await getProwlpayB2cTopupStatus(providerRef);
+        const remote =
+          provider === 'prowlpay_direct_stk'
+            ? await getProwlpayDirectStkStatus(providerRef)
+            : await getProwlpayB2cTopupStatus(providerRef);
         const remoteStatus = remote.status;
 
         if (['COMPLETED', 'SUCCESS', 'PAID'].includes(remoteStatus)) {
@@ -1478,8 +1841,14 @@ app.get('/api/payments/status/:reference', async (req, res) => {
               receipt: finalReceipt,
             });
 
-            // Credit ONLY ticketAmount (NOT totalCharged) to the event's Room Wallet
-            if (ticketAmount > 0 && eventId && supabase && UUID_RE.test(String(eventId))) {
+            // Credit ONLY ticketAmount to Room Wallet when provider is prowlpay_b2c_topup
+            if (
+              provider === 'prowlpay_b2c_topup' &&
+              ticketAmount > 0 &&
+              eventId &&
+              supabase &&
+              UUID_RE.test(String(eventId))
+            ) {
               await incrementEventWalletField(
                 String(eventId),
                 'wallet_balance',
@@ -1502,13 +1871,14 @@ app.get('/api/payments/status/:reference', async (req, res) => {
           }
         }
       } catch (pollErr) {
-        console.warn('[prowlpay] B2C topup status poll warning:', pollErr?.message);
+        console.warn('[prowlpay] status poll warning:', pollErr?.message);
       }
     }
 
     return res.json({
       success: true,
       reference,
+      provider,
       status: currentStatus,
       ticketAmount,
       serviceFee,

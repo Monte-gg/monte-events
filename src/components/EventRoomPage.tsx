@@ -275,12 +275,13 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   )}`;
 
   const handleCopyMpesa = () => {
-    if (!event.mpesaNumber) return;
+    const val = event.payoutAccount || event.hostMpesaPhone || event.mpesaNumber;
+    if (!val) return;
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(event.mpesaNumber).catch(() => {});
+      navigator.clipboard.writeText(val).catch(() => {});
     }
     setCopiedMpesa(true);
-    onShowToast('M-PESA number copied!');
+    onShowToast('Payout number copied!');
     setTimeout(() => setCopiedMpesa(false), 2000);
   };
 
@@ -801,19 +802,33 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
       </div>
 
       {/* TAB 1: GUESTS */}
-      {activeTab === 'guests' && (
+      {activeTab === 'guests' && (() => {
+        const isDirectPayout =
+          event.payoutType === 'till_direct' ||
+          event.payoutType === 'paybill_direct' ||
+          event.payoutType === 'bank_direct';
+        const directBadgeLabel =
+          event.payoutType === 'till_direct'
+            ? 'Direct to Host Till'
+            : event.payoutType === 'paybill_direct'
+            ? 'Direct to Host Paybill'
+            : 'Direct to Host Bank';
+
+        return (
         <div className="space-y-4">
-          {/* Room Wallet + Automatic Host M-PESA Withdrawal Card (100% ProwlPay) */}
-          <RoomWalletCard
-            event={event}
-            user={user}
-            isHost={isHost}
-            refreshKey={walletRefreshKey}
-            onShowToast={onShowToast}
-          />
+          {/* Room Wallet + Automatic Host M-PESA Withdrawal Card (ONLY for room_wallet events) */}
+          {!isDirectPayout && (
+            <RoomWalletCard
+              event={event}
+              user={user}
+              isHost={isHost}
+              refreshKey={walletRefreshKey}
+              onShowToast={onShowToast}
+            />
+          )}
 
           {/* Pay via M-PESA Card — 100% Verified ProwlPay M-PESA STK Push ONLY */}
-          {(event.mpesaNumber || event.hostMpesaPhone || event.costPerPerson > 0) && (
+          {(event.mpesaNumber || event.hostMpesaPhone || event.payoutAccount || event.costPerPerson > 0) && (
             <div className="rounded-3xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-white to-[#F0F6FF] dark:from-emerald-500/15 dark:via-[#13224A] dark:to-[#0B1A3A] p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3.5 min-w-0">
@@ -823,9 +838,11 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                        Room Wallet · Instant M-PESA STK Push
+                        {isDirectPayout
+                          ? `${directBadgeLabel} · Zero Service Fee`
+                          : 'Room Wallet · Instant M-PESA STK Push'}
                       </span>
-                      {isHost && onUpdateRoom && (
+                      {!isDirectPayout && isHost && onUpdateRoom && (
                         <button
                           type="button"
                           onClick={() => setEditingPayout((v) => !v)}
@@ -844,7 +861,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                           / person
                         </span>
                       </p>
-                      {(event.hostMpesaPhone || event.mpesaNumber) && (
+                      {(event.payoutAccount || event.hostMpesaPhone || event.mpesaNumber) && (
                         <button
                           type="button"
                           onClick={handleCopyMpesa}
@@ -865,8 +882,12 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     </div>
 
                     <p className="text-xs text-[#0A1E5C]/70 dark:text-white/70 mt-0.5">
-                      Host: <span className="font-bold">{event.mpesaName || event.createdBy}</span> ·
-                      Verified automatically into this Room Wallet
+                      Host: <span className="font-bold">{event.mpesaName || event.createdBy}</span> ·{' '}
+                      {isDirectPayout
+                        ? `Funds go directly to ${directBadgeLabel.replace('Direct to ', '')}${
+                            event.payoutAccount ? ` (${event.payoutAccount})` : ''
+                          }`
+                        : 'Verified automatically into this Room Wallet'}
                     </p>
 
                     <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-1">
@@ -874,7 +895,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                         ? 'Join this room first so your verified M-PESA STK Push payment is linked to your guest spot.'
                         : currentUserGuest?.paid
                         ? `✓ Payment Verified${currentUserGuest.mpesaCode ? ` (${currentUserGuest.mpesaCode})` : ''} — You are officially In the Event!`
-                        : '100% Verified M-PESA STK Push · Powered by ProwlPay. Instant automatic confirmation.'}
+                        : '100% Verified M-PESA STK Push · Powered by ProwlPay'}
                     </p>
                   </div>
                 </div>
@@ -973,9 +994,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                   Guest Payment Confirmation
                 </h2>
                 <p className="text-xs text-[#0A1E5C]/65 dark:text-white/65">
-                  {isHost
-                    ? 'As room host, tick “Confirm Payment” as friends send M-Pesa — they move straight to Paid & “In the Event”.'
-                    : `Only the room host (${event.createdBy}) can confirm payments or manage the guest list.`}
+                  All guest payments are 100% verified automatically via ProwlPay M-PESA STK Push — no manual SMS codes required.
                 </p>
               </div>
               <span className="rounded-full bg-[#F0F6FF] dark:bg-[#0B1A3A] px-3.5 py-1.5 text-xs font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF]">
@@ -1160,7 +1179,8 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
             })}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: BUDGET & TRANSPARENT EXPENSE LOG */}
       {activeTab === 'budget' && (
