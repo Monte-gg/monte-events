@@ -14,6 +14,10 @@ ALTER TABLE IF EXISTS public.events
   ADD COLUMN IF NOT EXISTS wallet_withdrawn INTEGER DEFAULT 0;
 
 ALTER TABLE IF EXISTS public.events DROP CONSTRAINT IF EXISTS events_payout_type_check;
+UPDATE public.events
+  SET payout_type = 'room_wallet'
+  WHERE payout_type IS NOT NULL
+    AND payout_type NOT IN ('room_wallet', 'till_direct', 'paybill_direct', 'bank_direct');
 ALTER TABLE IF EXISTS public.events
   ADD CONSTRAINT events_payout_type_check
   CHECK (payout_type IS NULL OR payout_type IN ('room_wallet', 'till_direct', 'paybill_direct', 'bank_direct'));
@@ -31,6 +35,10 @@ ALTER TABLE IF EXISTS public.rooms
   ADD COLUMN IF NOT EXISTS wallet_withdrawn INTEGER DEFAULT 0;
 
 ALTER TABLE IF EXISTS public.rooms DROP CONSTRAINT IF EXISTS rooms_payout_type_check;
+UPDATE public.rooms
+  SET payout_type = 'room_wallet'
+  WHERE payout_type IS NOT NULL
+    AND payout_type NOT IN ('room_wallet', 'till_direct', 'paybill_direct', 'bank_direct');
 ALTER TABLE IF EXISTS public.rooms
   ADD CONSTRAINT rooms_payout_type_check
   CHECK (payout_type IS NULL OR payout_type IN ('room_wallet', 'till_direct', 'paybill_direct', 'bank_direct'));
