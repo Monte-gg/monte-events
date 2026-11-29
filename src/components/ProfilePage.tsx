@@ -270,8 +270,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </div>
       </div>
 
-      {/* Tabs: About | My Events | Media | Settings with gliding active pill */}
-      <div className="grid grid-cols-4 gap-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] p-1.5">
+      {/* Tabs: About | My Events | Media | Settings with centered active pill */}
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] p-1.5">
         {(
           [
             { id: 'about', label: 'About' },
@@ -286,7 +286,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`relative rounded-xl py-2.5 text-xs sm:text-sm font-extrabold transition-colors ${
+              className={`relative flex w-full items-center justify-center rounded-xl px-2 py-2.5 text-center text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors ${
                 active
                   ? 'text-white'
                   : 'text-[#0A1E5C]/70 dark:text-white/70 hover:bg-[#F0F6FF] dark:hover:bg-[#1A2D5E]'
@@ -296,10 +296,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 <motion.span
                   layoutId="profile-tab-pill"
                   transition={SPRING_SNAPPY}
-                  className="absolute inset-0 rounded-xl bg-[#1A6BFF] shadow-sm"
+                  className="pointer-events-none absolute inset-0 rounded-xl bg-[#1A6BFF] shadow-sm"
                 />
               )}
-              <span className="relative z-10">{t.label}</span>
+              <span className="relative z-10 leading-none">{t.label}</span>
             </button>
           );
         })}

@@ -482,8 +482,8 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#0A1430]/90 via-[#0A1430]/45 to-[#0B2E8F]/30" />
 
-        <div className="relative z-10 p-6 sm:p-8 flex flex-col md:flex-row md:items-end justify-between gap-5">
-          <div className="space-y-2.5 max-w-2xl">
+        <div className="relative z-10 p-5 sm:p-8 flex flex-col md:flex-row md:items-end justify-between gap-5">
+          <div className="min-w-0 flex-1 space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center rounded-full bg-[#1A6BFF] px-3 py-1 text-xs font-extrabold">
                 {event.customType || event.type}
@@ -523,7 +523,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
             </div>
           </div>
 
-          <div className="shrink-0 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full md:w-auto">
+          <div className="flex flex-wrap items-center md:justify-end gap-2 w-full md:w-auto md:max-w-[52%]">
             {onJoinRoom &&
               !event.guests.some(
                 (g) =>
@@ -533,9 +533,9 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onJoinRoom(event.id)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] border border-white/25 px-5 py-3 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] border border-white/25 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4 shrink-0" />
                   Join Room
                 </button>
               )}
@@ -553,11 +553,11 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                   );
                   setLeaveConfirmOpen(true);
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-500/90 hover:bg-rose-600 border border-white/20 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-rose-500/90 hover:bg-rose-600 border border-white/20 px-3.5 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-4 w-4 shrink-0" />
                 {currentUserGuest.paid
-                  ? `Exit Room & Refund ${formatKES(currentUserGuest.amount || event.costPerPerson)}`
+                  ? `Exit & Refund ${formatKES(currentUserGuest.amount || event.costPerPerson)}`
                   : 'Exit Room'}
               </button>
             )}
@@ -565,25 +565,25 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenFlyer(event)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] border border-white/25 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] border border-white/25 px-3.5 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
               >
-                <Sparkles className="h-4 w-4" />
-                View / Download Flyer
+                <Sparkles className="h-4 w-4 shrink-0" />
+                Flyer
               </button>
             )}
             <button
               type="button"
               onClick={handleCopyLink}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-white text-[#0B2E8F] hover:bg-[#F0F6FF] px-4 py-2.5 text-xs sm:text-sm font-extrabold shadow-lg transition active:scale-95"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-white text-[#0B2E8F] hover:bg-[#F0F6FF] px-3.5 py-2.5 text-xs sm:text-sm font-extrabold shadow-lg transition active:scale-95"
             >
               {copiedInvite ? (
                 <>
-                  <Check className="h-4 w-4 text-emerald-600" />
+                  <Check className="h-4 w-4 shrink-0 text-emerald-600" />
                   Copied!
                 </>
               ) : (
                 <>
-                  <Copy className="h-4 w-4 text-[#1A6BFF]" />
+                  <Copy className="h-4 w-4 shrink-0 text-[#1A6BFF]" />
                   Copy Link
                 </>
               )}
@@ -592,10 +592,10 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
               href={whatsappShareUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-600 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-emerald-500 hover:bg-emerald-600 px-3.5 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg transition active:scale-95"
             >
-              <Share2 className="h-4 w-4" />
-              Share on WhatsApp
+              <Share2 className="h-4 w-4 shrink-0" />
+              Share
             </a>
           </div>
         </div>

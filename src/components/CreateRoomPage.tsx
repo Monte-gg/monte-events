@@ -196,6 +196,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   const [mpesaName, setMpesaName] = useState(creatorName);
   const [payoutAccount, setPayoutAccount] = useState('');
   const [payoutReference, setPayoutReference] = useState('');
+  const [bankName, setBankName] = useState('KCB');
   const [unlockPhone, setUnlockPhone] = useState('');
   const [unlockStage, setUnlockStage] = useState<
     'idle' | 'initiating' | 'waiting_pin' | 'error'
@@ -526,7 +527,9 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
     const cleanAccount = payoutAccount.trim();
     const cleanRef = payoutReference.trim();
     const cleanUnlockPhone = unlockPhone.trim();
-    const cleanLabel = mpesaName.trim() || creatorName || 'Monte Host';
+    const baseLabel = mpesaName.trim() || creatorName || 'Monte Host';
+    const cleanLabel =
+      payoutType === 'bank_direct' ? `${bankName} - ${baseLabel}` : baseLabel;
 
     if (!cleanAccount) {
       setUnlockError(
@@ -1323,7 +1326,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                     type="text"
                     value={expTitle}
                     onChange={(e) => setExpTitle(e.target.value)}
-                    placeholder="Expense item (e.g. Stage & Sound)"
+                    placeholder="Expense item (e.g. Catering)"
                     className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                   />
                   <select
@@ -1586,7 +1589,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       type="tel"
                       value={unlockPhone}
                       onChange={(e) => setUnlockPhone(e.target.value)}
-                      placeholder="Your M-PESA Phone (KES 40 unlock)"
+                      placeholder="M-PESA phone for KES 40 fee"
                       className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
                     />
                   </div>
@@ -1619,14 +1622,28 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       type="tel"
                       value={unlockPhone}
                       onChange={(e) => setUnlockPhone(e.target.value)}
-                      placeholder="Your M-PESA Phone (KES 40 unlock)"
+                      placeholder="M-PESA phone for KES 40 fee"
                       className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
                     />
                   </div>
                 )}
 
                 {payoutType === 'bank_direct' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                    <select
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      aria-label="Bank Name"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm font-semibold text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    >
+                      {['KCB', 'Equity', 'Co-op Bank', 'NCBA', 'ABSA', 'I&M', 'Stanbic', 'Other'].map(
+                        (bank) => (
+                          <option key={bank} value={bank}>
+                            {bank}
+                          </option>
+                        )
+                      )}
+                    </select>
                     <input
                       type="text"
                       value={payoutAccount}
@@ -1645,7 +1662,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       type="tel"
                       value={unlockPhone}
                       onChange={(e) => setUnlockPhone(e.target.value)}
-                      placeholder="Your M-PESA Phone (KES 40 unlock)"
+                      placeholder="M-PESA phone for KES 40 fee"
                       className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
                     />
                   </div>
