@@ -7,9 +7,9 @@ import {
   Calendar,
   CalendarPlus,
   Check,
+  Clock,
   Copy,
   Crosshair,
-  ExternalLink,
   Image as ImageIcon,
   Landmark,
   Link2,
@@ -18,6 +18,7 @@ import {
   Mic2,
   Plus,
   Receipt,
+  Search,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -123,6 +124,24 @@ const ACTIVITY_SUGGESTIONS: Record<EventType, string[]> = {
 
 const GUEST_PRESETS = [10, 50, 100, 500, 1000, 10000];
 
+function formatTime12h(hhmm: string): string {
+  if (!hhmm || !hhmm.includes(':')) return '';
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+interface MapSearchResult {
+  place_id: number;
+  display_name: string;
+  lat: string;
+  lon: string;
+}
+
 export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   creatorName,
   creatorEmail,
@@ -144,12 +163,20 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   const [eventType, setEventType] = useState<EventType>('Roadtrip');
   const [customType, setCustomType] = useState('');
 
-  // Step 2: Core Details + Pin Location + Cover + Activities + Main Guests + Multi-Events
+  // Step 2: Core Details + Start/End Schedule + Locate on Map + Cover + Activities + Main Guests + Multi-Events
   const [name, setName] = useState('');
   const [date, setDate] = useState('2026-12-28');
+  const [startTime, setStartTime] = useState('10:00');
+  const [endDate, setEndDate] = useState('2026-12-28');
+  const [endTime, setEndTime] = useState('18:00');
   const [location, setLocation] = useState('');
   const [locationPinUrl, setLocationPinUrl] = useState('');
   const [pinningGps, setPinningGps] = useState(false);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  const [mapQuery, setMapQuery] = useState('');
+  const [mapSearching, setMapSearching] = useState(false);
+  const [mapResults, setMapResults] = useState<MapSearchResult[]>([]);
+  const [pinnedCoords, setPinnedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [description, setDescription] = useState('');
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
@@ -170,7 +197,8 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   const [subEvents, setSubEvents] = useState<SubEvent[]>([]);
   const [subTitle, setSubTitle] = useState('');
   const [subDate, setSubDate] = useState('2026-12-29');
-  const [subTime, setSubTime] = useState('');
+  const [subStartTime, setSubStartTime] = useState('14:00');
+  const [subEndTime, setSubEndTime] = useState('18:00');
   const [subLocation, setSubLocation] = useState('');
 
   // Step 3: Custom Budget, Custom Expenses, Unlimited Guests, Manual Guests, M-PESA
@@ -264,29 +292,102 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
 
   const handlePinCurrentGps = () => {
     if (!navigator.geolocation) {
-      onShowToast('GPS is not supported on this browser — paste a Google Maps link instead.');
+      onShowToast('GPS is not supported on this browser — search a place on the map instead.');
       return;
     }
     setPinningGps(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude.toFixed(6);
-        const lng = pos.coords.longitude.toFixed(6);
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
         const url = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+        setPinnedCoords({ lat, lng });
         setLocationPinUrl(url);
-        if (!location.trim()) {
-          setLocation(`${lat}, ${lng}`);
+        let resolvedLabel = `${lat}, ${lng}`;
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { display_name?: string; name?: string };
+            if (data.name) {
+              resolvedLabel = data.name;
+            } else if (data.display_name) {
+              resolvedLabel = data.display_name.split(',').slice(0, 2).join(',').trim();
+            }
+          }
+        } catch {
+          // Keep coordinates if reverse geocode fails
         }
+        setLocation(resolvedLabel);
+        setMapQuery(resolvedLabel);
         setPinningGps(false);
-        onShowToast('GPS location pinned for guests!');
+        onShowToast('Location pinned from GPS!');
       },
       () => {
         setPinningGps(false);
-        onShowToast('Could not read GPS — paste a Google Maps link or search location.');
+        onShowToast('Could not read GPS — search for your venue on the map instead.');
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
   };
+
+  const handleSearchMap = async (queryOverride?: string) => {
+    const q = (queryOverride ?? mapQuery).trim();
+    if (!q) return;
+    setMapSearching(true);
+    try {
+      let res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&countrycodes=ke&limit=5`
+      );
+      let rows = res.ok ? ((await res.json()) as MapSearchResult[]) : [];
+      if (rows.length === 0) {
+        res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=5`
+        );
+        rows = res.ok ? ((await res.json()) as MapSearchResult[]) : [];
+      }
+      setMapResults(rows);
+      if (rows.length === 0) {
+        onShowToast('No matching map places found — try a nearby town or landmark.');
+      }
+    } catch {
+      onShowToast('Could not search map right now. Try again or use GPS.');
+    } finally {
+      setMapSearching(false);
+    }
+  };
+
+  const handleSelectMapPlace = (place: MapSearchResult) => {
+    const lat = Number(Number(place.lat).toFixed(6));
+    const lng = Number(Number(place.lon).toFixed(6));
+    const shortName = place.display_name.split(',').slice(0, 2).join(',').trim();
+    setPinnedCoords({ lat, lng });
+    setLocation(shortName);
+    setMapQuery(shortName);
+    setLocationPinUrl(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`);
+    setMapResults([]);
+    onShowToast(`Pinned "${shortName}" on map!`);
+  };
+
+  const embeddedMapSrc = useMemo(() => {
+    if (!pinnedCoords) return '';
+    const d = 0.012;
+    const bbox = `${pinnedCoords.lng - d},${pinnedCoords.lat - d},${pinnedCoords.lng + d},${pinnedCoords.lat + d}`;
+    return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(
+      bbox
+    )}&layer=mapnik&marker=${pinnedCoords.lat},${pinnedCoords.lng}`;
+  }, [pinnedCoords]);
+
+  const scheduleSummary = useMemo(() => {
+    const startT = formatTime12h(startTime);
+    const endT = formatTime12h(endTime);
+    if (!startT && !endT) return '';
+    if (endDate && endDate !== date) {
+      return `${date} ${startT} → ${endDate} ${endT}`;
+    }
+    return `${startT} – ${endT}`;
+  }, [date, startTime, endDate, endTime]);
 
   const handleAddActivity = (rawTag?: string) => {
     const tag = (rawTag ?? activityInput).trim();
@@ -318,18 +419,21 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
 
   const handleAddSubEvent = () => {
     if (!subTitle.trim()) return;
+    const rangeLabel =
+      subStartTime && subEndTime
+        ? `${formatTime12h(subStartTime)} – ${formatTime12h(subEndTime)}`
+        : formatTime12h(subStartTime) || formatTime12h(subEndTime) || undefined;
     setSubEvents((prev) => [
       ...prev,
       {
         id: `sub-${Date.now()}`,
         title: subTitle.trim(),
         date: subDate || date,
-        time: subTime.trim() || undefined,
+        time: rangeLabel,
         location: subLocation.trim() || location.trim() || undefined,
       },
     ]);
     setSubTitle('');
-    setSubTime('');
     setSubLocation('');
   };
 
@@ -385,13 +489,6 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const resolvedMapPreviewUrl = useMemo(() => {
-    if (locationPinUrl.trim()) return locationPinUrl.trim();
-    if (location.trim()) {
-      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.trim())}`;
-    }
-    return '';
-  }, [location, locationPinUrl]);
 
   const isDirectPayout = payoutType !== 'room_wallet';
 
@@ -461,6 +558,13 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
       const cleanAccount = payoutAccount.trim();
       const cleanRef = payoutType === 'paybill_direct' ? payoutReference.trim() : '';
 
+      const baseDesc =
+        description.trim() ||
+        'Planned on Monte Events! Confirm your payment in the Guests tab and hop into the chat.';
+      const finalDescription = scheduleSummary
+        ? `${baseDesc} • Schedule: ${scheduleSummary}`
+        : baseDesc;
+
       const newEvent: MonteEvent = {
         id: eventId,
         name: finalName,
@@ -471,9 +575,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
         locationPinUrl:
           locationPinUrl.trim() ||
           `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(finalLocation)}`,
-        description:
-          description.trim() ||
-          'Planned on Monte Events! Confirm your payment in the Guests tab and hop into the chat.',
+        description: finalDescription,
         coverImage: resolvedCoverImage,
         coverGradient: preset.gradient,
         totalBudget,
@@ -813,78 +915,200 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
-                    Event Date
-                  </label>
-                  <div className="relative">
-                    <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
-                    <input
-                      type="date"
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-4 py-3 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
-                    />
+                {/* Event Schedule: Start Date/Time → End Date/Time */}
+                <div className="sm:col-span-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C] dark:text-white">
+                      <Clock className="h-3.5 w-3.5 text-[#1A6BFF]" />
+                      Event Schedule (Start → End)
+                    </span>
+                    {scheduleSummary && (
+                      <span className="rounded-full bg-[#1A6BFF]/12 dark:bg-[#1A6BFF]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#1A6BFF] dark:text-blue-200">
+                        {scheduleSummary}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#0A1E5C]/65 dark:text-white/65">
+                        Starts
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="relative">
+                          <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                          <input
+                            type="date"
+                            value={date}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setDate(next);
+                              if (!endDate || endDate < next) {
+                                setEndDate(next);
+                              }
+                            }}
+                            className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-9 pr-2.5 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                          />
+                        </div>
+                        <div className="relative">
+                          <Clock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                          <input
+                            type="time"
+                            value={startTime}
+                            onChange={(e) => setStartTime(e.target.value)}
+                            className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-9 pr-2.5 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#0A1E5C]/65 dark:text-white/65">
+                        Ends
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="relative">
+                          <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                          <input
+                            type="date"
+                            min={date}
+                            value={endDate}
+                            onChange={(e) => setEndDate(e.target.value)}
+                            className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-9 pr-2.5 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                          />
+                        </div>
+                        <div className="relative">
+                          <Clock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                          <input
+                            type="time"
+                            value={endTime}
+                            onChange={(e) => setEndTime(e.target.value)}
+                            className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-9 pr-2.5 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
-                    Location Name
-                  </label>
-                  <div className="relative">
-                    <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
-                    <input
-                      type="text"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      placeholder="e.g. Uhuru Gardens / Lake Naivasha / Diani"
-                      className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-4 py-3 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Pin Location for Guests (Directions) */}
-                <div className="sm:col-span-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] p-4 space-y-2.5">
+                {/* Location with Locate on Map Picker */}
+                <div className="sm:col-span-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C] dark:text-white">
                       <MapPin className="h-3.5 w-3.5 text-[#1A6BFF]" />
-                      Pin Exact Location for Guest Directions
+                      Event Location
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => {
+                          setMapPickerOpen((v) => !v);
+                          if (!mapQuery && location) setMapQuery(location);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A6BFF] hover:bg-[#2B7FFF] px-3 py-1.5 text-[11px] font-extrabold text-white transition"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        {mapPickerOpen ? 'Hide Map' : 'Locate on Map'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={handlePinCurrentGps}
                         disabled={pinningGps}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A6BFF] hover:bg-[#2B7FFF] px-3 py-1.5 text-[11px] font-extrabold text-white transition"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#13224A] px-3 py-1.5 text-[11px] font-bold text-[#1A6BFF] dark:text-[#2B7FFF] hover:border-[#1A6BFF] transition"
                       >
                         {pinningGps ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
                           <Crosshair className="h-3.5 w-3.5" />
                         )}
-                        Pin My GPS
+                        My GPS
                       </button>
-                      {resolvedMapPreviewUrl && (
-                        <a
-                          href={resolvedMapPreviewUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#13224A] px-3 py-1.5 text-[11px] font-bold text-[#1A6BFF] dark:text-[#2B7FFF] hover:border-[#1A6BFF] transition"
-                        >
-                          Preview Map
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
                     </div>
                   </div>
-                  <input
-                    type="url"
-                    value={locationPinUrl}
-                    onChange={(e) => setLocationPinUrl(e.target.value)}
-                    placeholder="Paste Google Maps link (optional — auto-generates directions from Location Name if blank)"
-                    className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3.5 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
-                  />
+
+                  <div className="relative">
+                    <MapPin className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                    <input
+                      type="text"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      placeholder="e.g. Uhuru Gardens / Lake Naivasha / Diani"
+                      className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-10 pr-4 py-2.5 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                    />
+                  </div>
+
+                  {mapPickerOpen && (
+                    <div className="rounded-2xl border border-[#1A6BFF]/30 bg-white dark:bg-[#13224A] p-3 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#1A6BFF]" />
+                          <input
+                            type="text"
+                            value={mapQuery}
+                            onChange={(e) => setMapQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSearchMap();
+                              }
+                            }}
+                            placeholder="Search venue, estate, or town on map..."
+                            className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-9 pr-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleSearchMap()}
+                          disabled={mapSearching}
+                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#1A6BFF] hover:bg-[#2B7FFF] px-3.5 py-2 text-xs font-extrabold text-white transition"
+                        >
+                          {mapSearching ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Search className="h-3.5 w-3.5" />
+                          )}
+                          Find
+                        </button>
+                      </div>
+
+                      {mapResults.length > 0 && (
+                        <div className="divide-y divide-[#D6E6FF]/70 dark:divide-[#2B7FFF]/20 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 overflow-hidden">
+                          {mapResults.map((place) => (
+                            <button
+                              key={place.place_id}
+                              type="button"
+                              onClick={() => handleSelectMapPlace(place)}
+                              className="w-full px-3 py-2 text-left text-xs text-[#0A1E5C] dark:text-white hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A] flex items-start gap-2 transition"
+                            >
+                              <MapPin className="h-3.5 w-3.5 text-[#1A6BFF] shrink-0 mt-0.5" />
+                              <span className="line-clamp-2">{place.display_name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {embeddedMapSrc && (
+                        <div className="overflow-hidden rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30">
+                          <iframe
+                            title="Pinned Event Location Map"
+                            src={embeddedMapSrc}
+                            className="w-full h-44 border-0"
+                            loading="lazy"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!mapPickerOpen && embeddedMapSrc && (
+                    <div className="overflow-hidden rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30">
+                      <iframe
+                        title="Pinned Event Location Preview"
+                        src={embeddedMapSrc}
+                        className="w-full h-36 border-0"
+                        loading="lazy"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="sm:col-span-2">
@@ -1071,13 +1295,22 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       onChange={(e) => setSubDate(e.target.value)}
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                     />
-                    <input
-                      type="text"
-                      value={subTime}
-                      onChange={(e) => setSubTime(e.target.value)}
-                      placeholder="Time (e.g. 6:00 PM)"
-                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
-                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="time"
+                        value={subStartTime}
+                        onChange={(e) => setSubStartTime(e.target.value)}
+                        aria-label="Session start time"
+                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-2 py-2 text-xs text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                      />
+                      <input
+                        type="time"
+                        value={subEndTime}
+                        onChange={(e) => setSubEndTime(e.target.value)}
+                        aria-label="Session end time"
+                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-2 py-2 text-xs text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                      />
+                    </div>
                     <input
                       type="text"
                       value={subLocation}
