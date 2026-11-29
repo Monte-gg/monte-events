@@ -1979,6 +1979,71 @@ function MonteAppContent() {
     [events, isGuestMode, promptGuestToSignUp, showToast, user.email, user.initials, user.name, user.phone]
   );
 
+  // Consume Android deep-link session handoff (monteevents://open?access_token=...&refresh_token=...)
+  // so tapping "Done — Take Me to the App" lands directly on the Dashboard without re-logging in.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const win = window as unknown as {
+      __MONTE_PENDING_AUTH__?: { access_token?: string; refresh_token?: string } | null;
+      __MONTE_AUTH_HANDLED_PAYLOAD__?: string;
+    };
+
+    const consumeAuth = async (
+      payload?: { access_token?: string; refresh_token?: string } | null
+    ) => {
+      if (!payload?.access_token || !payload?.refresh_token) return;
+      const serialized = JSON.stringify({
+        access_token: payload.access_token,
+        refresh_token: payload.refresh_token,
+      });
+      if (win.__MONTE_AUTH_HANDLED_PAYLOAD__ === serialized) return;
+      win.__MONTE_AUTH_HANDLED_PAYLOAD__ = serialized;
+      win.__MONTE_PENDING_AUTH__ = null;
+
+      try {
+        const { data, error } = await supabase.auth.setSession({
+          access_token: payload.access_token,
+          refresh_token: payload.refresh_token,
+        });
+        if (!error && data?.user) {
+          const uid = data.user.id;
+          try {
+            window.localStorage.setItem(`monte-trusted-device-${uid}`, '1');
+            window.localStorage.setItem(`monte-security-relogin-v270-${uid}`, '1');
+          } catch {
+            // ignore storage errors
+          }
+          setGooglePasswordGate(null);
+          setSecurityReloginPrompt({ open: false, userId: '' });
+          setShowOpenInAppPrompt(false);
+          setIsGuestMode(false);
+          setIsAuthenticated(true);
+          setCurrentPage('dashboard');
+          showToast('Signed in to Monte Events app!', 'success');
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+
+    if (win.__MONTE_PENDING_AUTH__) {
+      void consumeAuth(win.__MONTE_PENDING_AUTH__);
+    }
+
+    const onDeepLinkAuth = (ev: Event) => {
+      const custom = ev as CustomEvent<{
+        access_token?: string;
+        refresh_token?: string;
+      }>;
+      void consumeAuth(custom.detail);
+    };
+
+    window.addEventListener('monteDeepLinkAuth', onDeepLinkAuth);
+    return () => {
+      window.removeEventListener('monteDeepLinkAuth', onDeepLinkAuth);
+    };
+  }, [showToast]);
+
   // Handle ?room=<id> or ?join=<code> invite links when signed in and rooms are loaded
   useEffect(() => {
     if (!isAuthenticated || isGuestMode || events.length === 0) return;

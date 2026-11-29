@@ -1,6 +1,6 @@
 {
-  "version": "2.7.0",
+  "version": "2.7.1",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Added strict Email (MX + typo + disposable), Kenyan Phone (Safaricom M-PESA), and 5-rule Strong Password validation; remembered trusted devices for Google Sign-In; fixed 'Done — Take Me to the App' Android launch and the Already Updated loop."
+  "releaseNotes": "Tapping 'Done — Take Me to the App' now securely hands off your signed-in session straight into the Monte Events APK Dashboard (no second login required)."
 }

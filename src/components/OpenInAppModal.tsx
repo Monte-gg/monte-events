@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { MonteLogo } from './MonteLogo';
+import { supabase } from '../lib/supabase';
 
 interface OpenInAppModalProps {
   open: boolean;
@@ -26,16 +27,43 @@ export const OpenInAppModal: React.FC<OpenInAppModalProps> = ({
   onContinueWeb,
 }) => {
   const [launched, setLaunched] = useState(false);
+  const [sessionTokens, setSessionTokens] = useState<{
+    accessToken: string;
+    refreshToken: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      const s = data?.session;
+      if (s?.access_token && s?.refresh_token) {
+        setSessionTokens({
+          accessToken: s.access_token,
+          refreshToken: s.refresh_token,
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
   const isAndroid = /android/i.test(ua);
-  // Direct Android Intent URL WITHOUT S.browser_fallback_url redirecting back to the website,
-  // so Android launches the installed Monte Events APK directly instead of reopening the browser.
+
+  const tokenQuery = sessionTokens
+    ? `?access_token=${encodeURIComponent(sessionTokens.accessToken)}&refresh_token=${encodeURIComponent(sessionTokens.refreshToken)}`
+    : '';
+
+  // Direct Android Intent URL with session tokens so the installed APK signs in automatically
+  // and lands directly on the Dashboard instead of the Login page.
   const openAppHref = isAndroid
-    ? 'intent://open#Intent;scheme=monteevents;package=com.monteevents.app;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'
-    : 'monteevents://open';
+    ? `intent://open${tokenQuery}#Intent;scheme=monteevents;package=com.monteevents.app;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`
+    : `monteevents://open${tokenQuery}`;
 
   const handleOpenAppClick = () => {
     setLaunched(true);
