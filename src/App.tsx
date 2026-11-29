@@ -16,6 +16,7 @@ import {
   fetchInvitePreviewFromApi,
   fetchMediaFromApi,
   fetchMembersFromApi,
+  syncProfileOnApi,
   fetchRoomMessagesFromApi,
   fetchRoomsFromApi,
   joinRoomOnApi,
@@ -456,6 +457,21 @@ function MonteAppContent() {
         });
       }
 
+      // Guarantee this user (esp. Google sign-ups) has a profiles row so they appear in Members for everyone
+      void supabase.auth.getSession().then(async ({ data: sess }) => {
+        const token = sess.session?.access_token;
+        if (!token || !mounted) return;
+        const ok = await syncProfileOnApi(token, {
+          name: googleName,
+          avatarUrl: googleAvatar || undefined,
+        });
+        if (ok && mounted) {
+          const fresh = await fetchMembersFromApi();
+          if (fresh && fresh.length > 0 && mounted) {
+            setMembers((prev) => mergePlatformMembers(fresh, prev));
+          }
+        }
+      });
       // Hydrate & sync friends across Desktop Web, Mobile Web & Android APK via Supabase user_metadata
       const cloudFriends = Array.isArray(meta.monte_friends)
         ? (meta.monte_friends as PlatformMember[])
@@ -1530,6 +1546,11 @@ function MonteAppContent() {
       );
       return;
     }
+    if (!user.verified && !user.profileCompleted) {
+      setCompleteProfileModal({ open: true, isNewAccount: false });
+      showToast('Please complete your profile details before creating a room.', 'info');
+      return;
+    }
     setEvents((prev) => [newEvent, ...prev]);
     const welcomeMsg: ChatMessage = {
       id: `welcome-${Date.now()}`,
@@ -2272,11 +2293,26 @@ function MonteAppContent() {
     setMembersLoading(false);
   }, [isGuestMode]);
 
+  // Always refresh the Members directory when opened (stale cache never hides new Google sign-ups) + poll every 30s
   useEffect(() => {
-    if (currentPage === 'members' && members.length === 0 && !isGuestMode) {
+    if (currentPage !== 'members' || isGuestMode) return;
+    void handleRefreshMembers();
+    const timer = window.setInterval(() => {
       void handleRefreshMembers();
-    }
-  }, [currentPage, members.length, isGuestMode, handleRefreshMembers]);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [currentPage, isGuestMode, handleRefreshMembers]);
+
+  // Profile-completion gate: users must fill in their details before they can create a room
+  const isProfileComplete = Boolean(user.verified || user.profileCompleted);
+  useEffect(() => {
+    if (currentPage !== 'create') return;
+    if (isGuestMode || !isAuthenticated) return;
+    if (isProfileComplete) return;
+    setCurrentPage('dashboard');
+    setCompleteProfileModal({ open: true, isNewAccount: false });
+    showToast('Please complete your profile details before creating a room.', 'info');
+  }, [currentPage, isGuestMode, isAuthenticated, isProfileComplete, showToast]);
 
   const handleRefreshAll = useCallback(async () => {
     if (isRefreshing) return;
@@ -2545,6 +2581,16 @@ function MonteAppContent() {
     }
     setUser(updated);
     void upsertProfileInSupabase(supabaseUserId, updated);
+    void supabase.auth.getSession().then(({ data: sess }) => {
+      const token = sess.session?.access_token;
+      if (token) {
+        void syncProfileOnApi(token, {
+          name: updated.name,
+          username: updated.username,
+          avatarUrl: updated.avatarUrl,
+        });
+      }
+    });
     void supabase.auth.updateUser({
       data: {
         full_name: updated.name,

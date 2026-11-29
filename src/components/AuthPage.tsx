@@ -798,13 +798,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       <div className="relative my-5 flex items-center justify-center gap-3">
         <div className="h-px flex-1 bg-[#D6E6FF] dark:bg-[#2B7FFF]/20" />
         <span className="whitespace-nowrap shrink-0 text-xs font-semibold text-[#0A1E5C]/55 dark:text-white/55">
-          or continue with
+          {mode === 'signup' ? 'or sign up with' : 'or continue with'}
         </span>
         <div className="h-px flex-1 bg-[#D6E6FF] dark:bg-[#2B7FFF]/20" />
       </div>
 
-      {/* Auth Provider Buttons: Google OAuth + Email Magic Link */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {/* Auth Provider Buttons: Google OAuth (Sign Up ONLY) + Email Magic Link */}
+      <div
+        className={`grid grid-cols-1 gap-2.5 ${
+          mode === 'signup' ? 'sm:grid-cols-2' : ''
+        }`}
+      >
+        {mode === 'signup' && (
         <button
           type="button"
           onClick={handleGoogleOAuth}
@@ -834,9 +839,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             </svg>
           )}
           <span className="whitespace-nowrap">
-            {googleLoading ? 'Redirecting…' : 'Continue with Google'}
+            {googleLoading ? 'Redirecting…' : 'Sign up with Google'}
           </span>
         </button>
+        )}
 
         <button
           type="button"

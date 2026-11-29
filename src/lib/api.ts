@@ -276,6 +276,26 @@ export async function fetchMembersFromApi(): Promise<PlatformMember[] | null> {
   }
 }
 
+export async function syncProfileOnApi(
+  accessToken: string,
+  profile?: { name?: string; username?: string; avatarUrl?: string }
+): Promise<boolean> {
+  try {
+    await fetchJson<{ ok: boolean }>(
+      '/api/profile/sync',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify(profile || {}),
+      },
+      20000
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchRoomsFromApi(): Promise<MonteEvent[] | null> {
   try {
     const data = await fetchJson<{ rooms: RawRoom[] }>('/api/rooms');

@@ -101,23 +101,35 @@ app.get('/health', (_req, res) => {
   });
 });
 
-// GET /api/members — list registered Monte Events platform members
+// GET /api/members — list registered Monte Events platform members (all auth users incl. Google sign-ups)
+async function listAllAuthUsers() {
+  const all = [];
+  const perPage = 200;
+  for (let page = 1; page <= 25; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+    const batch = data?.users || [];
+    all.push(...batch);
+    if (batch.length < perPage) break;
+  }
+  return all;
+}
+
 app.get('/api/members', async (_req, res) => {
   if (!requireSupabase(res)) return;
   try {
-    const [{ data: usersData, error: usersErr }, profilesRes] =
-      await Promise.all([
-        supabase.auth.admin.listUsers({ page: 1, perPage: 100 }),
-        supabase
-          .from('profiles')
-          .select(
-            'id, name, username, bio, location, member_since, avatar_url, initials, preferred_types, email'
-          )
-          .then((r) => r)
-          .catch(() => ({ data: null, error: null })),
-      ]);
+    const [authUsers, profilesRes] = await Promise.all([
+      listAllAuthUsers(),
+      supabase
+        .from('profiles')
+        .select(
+          'id, name, username, bio, location, member_since, avatar_url, initials, preferred_types, email'
+        )
+        .then((r) => r)
+        .catch(() => ({ data: null, error: null })),
+    ]);
 
-    if (usersErr) throw usersErr;
+    const usersData = { users: authUsers };
 
     const profileById = new Map();
     for (const p of profilesRes?.data || []) {
@@ -173,6 +185,83 @@ app.get('/api/members', async (_req, res) => {
   } catch (err) {
     console.error('GET /api/members failed:', err);
     res.status(500).json({ error: err.message || 'Failed to fetch members' });
+  }
+});
+
+// POST /api/profile/sync — guarantee every signed-in user (incl. Google sign-ups) has a public.profiles row
+// so they ALWAYS appear in the Members directory. Uses the service role, so RLS can never block it.
+app.post('/api/profile/sync', async (req, res) => {
+  if (!requireSupabase(res)) return;
+  try {
+    const authUser = await getAuthenticatedUser(req, res);
+    if (!authUser) return;
+
+    const meta = authUser.user_metadata || {};
+    const body = req.body || {};
+    const email = String(authUser.email || '').trim();
+    const name = String(
+      body.name || meta.full_name || meta.name || (email ? email.split('@')[0] : 'Monte Member')
+    ).trim();
+    const parts = name.split(/\s+/);
+    const initials = (
+      (parts[0]?.[0] || 'M') + (parts[1]?.[0] || parts[0]?.[1] || 'E')
+    ).toUpperCase();
+    const baseUsername =
+      String(body.username || meta.username || name)
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '') || 'member';
+    const avatarUrl = String(body.avatarUrl || meta.avatar_url || meta.picture || '');
+
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('id, name, username, avatar_url, email')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    if (existing) {
+      const patch = {};
+      if (!existing.email && email) patch.email = email;
+      if (!existing.name) patch.name = name;
+      if (!existing.avatar_url && avatarUrl) patch.avatar_url = avatarUrl;
+      if (Object.keys(patch).length > 0) {
+        await supabase.from('profiles').update(patch).eq('id', authUser.id);
+      }
+      return res.json({ ok: true, created: false });
+    }
+
+    const memberSince = new Date(authUser.created_at || Date.now()).toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    });
+    const row = {
+      id: authUser.id,
+      name,
+      username: baseUsername,
+      email,
+      bio: String(meta.bio || 'Monte Events community member'),
+      location: String(meta.location || 'Nairobi, KE'),
+      phone: String(meta.phone || ''),
+      member_since: memberSince,
+      avatar_url: avatarUrl,
+      initials,
+      preferred_types: Array.isArray(meta.preferred_types) && meta.preferred_types.length > 0
+        ? meta.preferred_types
+        : ['Roadtrip', 'Birthday'],
+    };
+    let { error } = await supabase.from('profiles').upsert(row);
+    if (error) {
+      // Retry once with a unique username in case of a unique-constraint clash
+      row.username = `${baseUsername}_${authUser.id.slice(0, 4)}`;
+      ({ error } = await supabase.from('profiles').upsert(row));
+    }
+    if (error) {
+      console.warn('[profile/sync] upsert warning:', error.message);
+      return res.status(200).json({ ok: false, error: error.message });
+    }
+    return res.json({ ok: true, created: true });
+  } catch (err) {
+    console.error('POST /api/profile/sync failed:', err);
+    return res.status(500).json({ ok: false, error: err.message || 'Profile sync failed.' });
   }
 });
 

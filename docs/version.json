@@ -1,6 +1,6 @@
 {
-  "version": "2.7.1",
+  "version": "2.8.0",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Tapping 'Done — Take Me to the App' now securely hands off your signed-in session straight into the Monte Events APK Dashboard (no second login required)."
+  "releaseNotes": "Google is now Sign Up only (removed from Log In), profile details are required before creating a room, and Google sign-ups now always appear in Members."
 }

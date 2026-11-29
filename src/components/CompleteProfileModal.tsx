@@ -13,6 +13,7 @@ import {
 import { EventType, UserProfile } from '../types';
 import { EVENT_TYPES } from '../data/sampleData';
 import { uploadFileToStorage } from '../lib/monteService';
+import { validateKenyanPhone } from '../lib/validation';
 
 interface CompleteProfileModalProps {
   open: boolean;
@@ -107,8 +108,9 @@ export const CompleteProfileModal: React.FC<CompleteProfileModalProps> = ({
       setError('Please choose a valid username.');
       return;
     }
-    if (cleanPhone.length < 9) {
-      setError('Please enter a valid phone / M-PESA number.');
+    const phoneCheck = validateKenyanPhone(cleanPhone, { requireSafaricom: true });
+    if (!phoneCheck.valid) {
+      setError(phoneCheck.error || 'Please enter a valid Safaricom M-PESA number.');
       return;
     }
     if (cleanLocation.length < 2) {
