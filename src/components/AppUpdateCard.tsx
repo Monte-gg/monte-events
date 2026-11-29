@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Copy,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { APP_VERSION, AppUpdateInfo } from '../lib/appVersion';
 import { isNativeApp } from '../lib/nativeApp';
+import { AppUpdater } from '../lib/nativeUpdater';
 
 interface AppUpdateCardProps {
   updateInfo: AppUpdateInfo | null;
@@ -30,6 +32,8 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [progressDetail, setProgressDetail] = useState('');
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const hasUpdate = Boolean(updateInfo?.hasUpdate);
@@ -51,34 +55,69 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
     );
   };
 
-  const handleInAppUpdate = () => {
+  const handleInAppUpdate = async () => {
     if (!updateInfo || updating) return;
     setUpdating(true);
-    setProgress(12);
+    setUpdateError(null);
+    setProgress(5);
+    setProgressDetail('Connecting to update server…');
 
-    const stepTimer = window.setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 92) return prev;
-        return Math.min(92, prev + 16);
-      });
-    }, 260);
+    if (isNativeApp()) {
+      let listenerHandle: { remove: () => Promise<void> } | null = null;
+      try {
+        listenerHandle = await AppUpdater.addListener('downloadProgress', (data) => {
+          setProgress(data.progress || 0);
+          if (data.totalMb && data.totalMb > 0) {
+            setProgressDetail(`${data.downloadedMb || 0} MB / ${data.totalMb} MB`);
+          } else {
+            setProgressDetail(`Downloading update (${data.progress || 0}%)…`);
+          }
+        });
 
-    window.setTimeout(() => {
-      window.clearInterval(stepTimer);
-      setProgress(100);
-      if (isNativeApp()) {
-        // Trigger single direct APK download/install without spawning multiple tabs
-        window.location.href = updateInfo.downloadUrl;
+        const res = await AppUpdater.downloadAndInstall({
+          url: updateInfo.downloadUrl,
+        });
+
+        if (res.needsPermission) {
+          setUpdateError(
+            res.message ||
+              "Enable 'Allow from this source' for Monte Events in Android Settings, then tap Update Now again."
+          );
+          setProgress(0);
+          setProgressDetail('');
+          setUpdating(false);
+          return;
+        }
+
+        setProgress(100);
+        setProgressDetail('Installer opened — tap Update to finish!');
         window.setTimeout(() => {
           setUpdating(false);
-        }, 1200);
-      } else {
-        // On Web, cache-bust reload immediately
-        const url = new URL(window.location.href);
-        url.searchParams.set('v', updateInfo.latestVersion);
-        window.location.replace(url.toString());
+        }, 1800);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'In-app download failed. Use Download via Web Browser instead.';
+        setUpdateError(msg);
+        setUpdating(false);
+      } finally {
+        if (listenerHandle) {
+          void listenerHandle.remove().catch(() => {});
+        }
       }
-    }, 1500);
+      return;
+    }
+
+    // On Web: smooth refresh with cache-bust
+    setProgress(60);
+    setProgressDetail('Refreshing latest web app…');
+    window.setTimeout(() => {
+      setProgress(100);
+      const url = new URL(window.location.href);
+      url.searchParams.set('v', updateInfo.latestVersion);
+      window.location.replace(url.toString());
+    }, 600);
   };
 
   const handleCopyDownloadUrl = () => {
@@ -121,41 +160,51 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
             </p>
           </div>
 
-          {/* Live In-App Progress Bar */}
+          {/* Error / Permission Banner */}
+          {updateError && (
+            <div className="rounded-2xl border border-red-400/40 bg-red-500/15 px-4 py-3 text-left text-xs font-semibold text-red-200 flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-red-400 mt-0.5" />
+              <span>{updateError}</span>
+            </div>
+          )}
+
+          {/* Live Real In-App Download Progress Bar */}
           {updating && (
             <div className="space-y-2 text-left">
               <div className="flex items-center justify-between text-xs font-bold text-[#38BDF8]">
-                <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {progress < 100 ? 'Preparing update…' : 'Launching installer…'}
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  <span className="truncate">
+                    {progressDetail || (progress < 100 ? 'Downloading update…' : 'Opening installer…')}
+                  </span>
                 </span>
-                <span>{progress}%</span>
+                <span className="shrink-0">{progress}%</span>
               </div>
               <div className="h-2.5 w-full rounded-full bg-[#13224A] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#1A6BFF] to-[#38BDF8] transition-all duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-[#1A6BFF] to-[#38BDF8] transition-all duration-200"
                   style={{ width: `${progress}%` }}
                 />
               </div>
             </div>
           )}
 
-          {/* Primary Action Button */}
+          {/* Primary Native In-App Download & Install Button */}
           <button
             type="button"
             disabled={updating}
-            onClick={handleInAppUpdate}
+            onClick={() => void handleInAppUpdate()}
             className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] disabled:opacity-70 py-3.5 px-5 text-sm font-black text-white shadow-monte transition active:scale-95"
           >
             {updating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Updating ({progress}%)…
+                Downloading ({progress}%)…
               </>
             ) : (
               <>
                 <Download className="h-4 w-4" />
-                UPDATE NOW
+                DOWNLOAD &amp; INSTALL UPDATE
                 {updateInfo.fileSizeLabel ? ` (${updateInfo.fileSizeLabel})` : ''}
               </>
             )}
@@ -164,13 +213,13 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
           {/* Secondary Links */}
           <div className="space-y-2.5 pt-1">
             <a
-              href={updateInfo.releaseUrl}
+              href={updateInfo.downloadUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#38BDF8] hover:underline"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              View Release Notes on GitHub
+              Download via Web Browser instead
             </a>
 
             <div>
@@ -238,14 +287,17 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-white/90 mt-0.5">
-                  Tap Update to upgrade smoothly in-app with the latest features &amp; fixes.
+                  Tap Update to download &amp; install in-place without uninstalling.
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => setModalOpen(true)}
+              onClick={() => {
+                setUpdateError(null);
+                setModalOpen(true);
+              }}
               className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 rounded-2xl bg-white text-[#0B2E8F] hover:bg-[#F0F6FF] px-4 py-2.5 text-xs sm:text-sm font-extrabold shadow-md transition active:scale-95"
             >
               <Download className="h-4 w-4" />

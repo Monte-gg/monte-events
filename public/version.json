@@ -1,6 +1,6 @@
 {
-  "version": "2.4.1",
+  "version": "2.5.0",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Instant rate-limit-free Check for Updates, dedicated Notifications section, Brevo confirmation emails, WhatsApp-style chat, and cross-device APK <-> Web profile sync."
+  "releaseNotes": "Native Android In-App APK Downloader & Installer! Download and update Monte Events right inside the app with live progress — no more uninstalling or opening the browser."
 }
