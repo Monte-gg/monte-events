@@ -1,6 +1,6 @@
 {
-  "version": "2.5.2",
+  "version": "2.5.3",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Polished Friend Chat header layout, fixed circular avatars & outside green online dots, and added the official Monte Events app icon to the Update screen."
+  "releaseNotes": "Shortened header search placeholder so it never clips and gave Step 2 extra-event time pickers full width so AM/PM displays cleanly."
 }

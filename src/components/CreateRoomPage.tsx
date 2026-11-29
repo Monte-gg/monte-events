@@ -1281,13 +1281,13 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       Bundle multiple days, sessions, or connected events (e.g. Day 1 Conference + Day 2 Gala) in one room.
                     </p>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="text"
                       value={subTitle}
                       onChange={(e) => setSubTitle(e.target.value)}
                       placeholder="Event / Session Title"
-                      className="sm:col-span-2 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                     />
                     <input
                       type="date"
@@ -1295,20 +1295,20 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       onChange={(e) => setSubDate(e.target.value)}
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                     />
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="sm:col-span-2 grid grid-cols-2 gap-2.5">
                       <input
                         type="time"
                         value={subStartTime}
                         onChange={(e) => setSubStartTime(e.target.value)}
                         aria-label="Session start time"
-                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-2 py-2 text-xs text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                        className="w-full min-w-[130px] rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                       />
                       <input
                         type="time"
                         value={subEndTime}
                         onChange={(e) => setSubEndTime(e.target.value)}
                         aria-label="Session end time"
-                        className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-2 py-2 text-xs text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                        className="w-full min-w-[130px] rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                       />
                     </div>
                     <input
@@ -1316,7 +1316,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       value={subLocation}
                       onChange={(e) => setSubLocation(e.target.value)}
                       placeholder="Venue / Location (optional)"
-                      className="sm:col-span-3 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                     />
                     <button
                       type="button"
