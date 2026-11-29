@@ -218,6 +218,8 @@ export interface UserProfile {
   birthday: string;
   memberSince: string;
   mpesaNumber: string;
+  whatsappNumber?: string;
+  coverUrl?: string;
   avatarUrl: string;
   initials: string;
   preferredTypes: EventType[];
@@ -253,6 +255,8 @@ export interface PlatformMember {
   location: string;
   memberSince: string;
   avatarUrl: string;
+  coverUrl?: string;
+  whatsappNumber?: string;
   initials: string;
   preferredTypes: EventType[];
   verified?: boolean;

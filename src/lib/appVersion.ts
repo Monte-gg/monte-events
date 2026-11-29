@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.3.0';
 export const ANDROID_APK_URL =
   'https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk';
 
@@ -9,6 +9,9 @@ export interface AppUpdateInfo {
   releaseUrl: string;
   downloadUrl: string;
   releaseNotes: string;
+  fileSizeLabel?: string;
+  checkedAt?: string;
+  error?: string;
 }
 
 function parseSemver(v: string): [number, number, number] {
@@ -26,6 +29,10 @@ export function isNewerVersion(latest: string, current: string): boolean {
 }
 
 export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
+  const nowLabel = new Date().toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
   const fallback: AppUpdateInfo = {
     currentVersion: APP_VERSION,
     latestVersion: APP_VERSION,
@@ -33,11 +40,12 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
     releaseUrl: 'https://github.com/Monte-gg/monte-events/releases/latest',
     downloadUrl: ANDROID_APK_URL,
     releaseNotes: '',
+    checkedAt: nowLabel,
   };
 
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 6000);
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     const res = await fetch(
       `https://api.github.com/repos/Monte-gg/monte-events/releases/latest?t=${Date.now()}`,
       {
@@ -47,19 +55,28 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
       }
     );
     window.clearTimeout(timer);
-    if (!res.ok) return fallback;
+    if (!res.ok) {
+      return {
+        ...fallback,
+        error: `Could not reach update server (HTTP ${res.status}).`,
+      };
+    }
 
     const data = (await res.json()) as {
       tag_name?: string;
       html_url?: string;
       body?: string;
-      assets?: { name?: string; browser_download_url?: string }[];
+      assets?: { name?: string; browser_download_url?: string; size?: number }[];
     };
 
     const latestTag = (data.tag_name || APP_VERSION).replace(/^v/i, '');
     const apkAsset = (data.assets || []).find((a) =>
       String(a.name || '').toLowerCase().endsWith('.apk')
     );
+    const fileSizeLabel =
+      apkAsset?.size && apkAsset.size > 0
+        ? `${(apkAsset.size / (1024 * 1024)).toFixed(1)} MB`
+        : undefined;
 
     return {
       currentVersion: APP_VERSION,
@@ -67,9 +84,14 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
       hasUpdate: isNewerVersion(latestTag, APP_VERSION),
       releaseUrl: data.html_url || fallback.releaseUrl,
       downloadUrl: apkAsset?.browser_download_url || ANDROID_APK_URL,
-      releaseNotes: (data.body || '').slice(0, 260),
+      releaseNotes: (data.body || '').slice(0, 320),
+      fileSizeLabel,
+      checkedAt: nowLabel,
     };
   } catch {
-    return fallback;
+    return {
+      ...fallback,
+      error: 'Unable to check for updates right now. Check your internet connection.',
+    };
   }
 }

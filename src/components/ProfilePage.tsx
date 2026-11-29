@@ -102,11 +102,31 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [notifChats, setNotifChats] = useState(true);
   const [privacyPublic, setPrivacyPublic] = useState(true);
   const [privacyShowPhone, setPrivacyShowPhone] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<'mpesa' | 'card'>('mpesa');
 
   // Edit modal draft state
   const [draft, setDraft] = useState<UserProfile>(user);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+
+  const handleCoverFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (isGuestMode) {
+      onShowToast('Sign in to customize your cover picture.');
+      e.target.value = '';
+      return;
+    }
+    const url = await uploadFileToStorage(file, 'covers');
+    onUpdateProfile({ ...user, coverUrl: url });
+    onShowToast('Cover photo updated!');
+    e.target.value = '';
+  };
+
+  const handleDeleteCover = () => {
+    if (isGuestMode) return;
+    onUpdateProfile({ ...user, coverUrl: '' });
+    onShowToast('Cover photo removed');
+  };
 
   const openEditModal = () => {
     if (isGuestMode) {
@@ -157,13 +177,56 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-6 animate-slide-up">
       {/* Profile Header Card */}
       <div className="overflow-hidden rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] shadow-sm">
-        {/* Cover Banner with MONTE EVENTS Logo & ThemeToggle */}
-        <div className="relative h-40 sm:h-48 bg-gradient-to-r from-[#0B2E8F] via-[#1A6BFF] to-[#2B7FFF] px-5 py-4 flex items-start justify-between">
+        {/* Cover Banner with optional Cover Photo (Add / Delete), MONTE EVENTS Logo & ThemeToggle */}
+        <div className="relative h-40 sm:h-48 bg-gradient-to-r from-[#0B2E8F] via-[#1A6BFF] to-[#2B7FFF] px-5 py-4 flex items-start justify-between overflow-hidden">
+          {user.coverUrl && (
+            <>
+              <img
+                src={user.coverUrl}
+                alt="Profile cover"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0A1430]/75 via-[#0A1430]/25 to-[#0A1430]/40" />
+            </>
+          )}
           <div className="pointer-events-none absolute -right-12 -bottom-12 h-52 w-52 rounded-full bg-white/10 blur-2xl" />
           <div className="relative z-10">
             <MonteLogo size="xs" layout="horizontal" />
           </div>
-          <div className="relative z-10">
+          <div className="relative z-10 flex items-center gap-1.5">
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleCoverFile}
+              className="hidden"
+            />
+            {!isGuestMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => coverInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm px-2.5 py-1.5 text-[11px] font-bold text-white transition"
+                  title={user.coverUrl ? 'Change cover photo' : 'Add cover photo'}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {user.coverUrl ? 'Change Cover' : 'Add Cover'}
+                  </span>
+                </button>
+                {user.coverUrl && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteCover}
+                    className="inline-flex items-center justify-center rounded-full bg-red-600/80 hover:bg-red-600 backdrop-blur-sm p-1.5 text-white transition"
+                    title="Delete cover photo"
+                    aria-label="Delete cover photo"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </>
+            )}
             <ThemeToggle compact />
           </div>
         </div>
@@ -361,6 +424,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               { label: 'Location', value: user.location, icon: MapPin },
               { label: 'Birthday', value: formatDateShort(user.birthday), icon: Cake },
               { label: 'M-Pesa Number', value: user.mpesaNumber, icon: Smartphone },
+              {
+                label: 'WhatsApp Number',
+                value: user.whatsappNumber || 'Not added yet',
+                icon: Phone,
+              },
             ].map((row) => {
               const Icon = row.icon;
               return (
@@ -665,45 +733,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             ))}
           </div>
 
-          {/* Payment Method */}
+          {/* Default Payment Method — 100% Verified M-PESA ONLY (VISA removed) */}
           <div className="rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-extrabold text-[#0A1E5C] dark:text-white">
               <CreditCard className="h-4 w-4 text-[#1A6BFF]" />
               Default Payment Method
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('mpesa')}
-                className={`rounded-2xl border p-3.5 text-left transition ${
-                  paymentMethod === 'mpesa'
-                    ? 'border-[#1A6BFF] bg-[#F0F6FF] dark:bg-[#1A2D5E]'
-                    : 'border-[#D6E6FF] dark:border-[#2B7FFF]/20'
-                }`}
-              >
+            <div className="rounded-2xl border border-[#1A6BFF] bg-[#F0F6FF] dark:bg-[#1A2D5E] p-3.5 flex items-center justify-between gap-3">
+              <div>
                 <p className="text-sm font-extrabold text-[#0A1E5C] dark:text-white">
-                  M-Pesa Express
+                  M-PESA STK Push (ProwlPay Verified)
                 </p>
                 <p className="text-xs text-[#0A1E5C]/65 dark:text-white/65 mt-0.5">
-                  {user.mpesaNumber}
+                  {user.mpesaNumber || 'Add your M-PESA phone in Edit Profile'}
                 </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('card')}
-                className={`rounded-2xl border p-3.5 text-left transition ${
-                  paymentMethod === 'card'
-                    ? 'border-[#1A6BFF] bg-[#F0F6FF] dark:bg-[#1A2D5E]'
-                    : 'border-[#D6E6FF] dark:border-[#2B7FFF]/20'
-                }`}
-              >
-                <p className="text-sm font-extrabold text-[#0A1E5C] dark:text-white">
-                  Visa / Mastercard
-                </p>
-                <p className="text-xs text-[#0A1E5C]/65 dark:text-white/65 mt-0.5">
-                  Ending in •••• 4829
-                </p>
-              </button>
+              </div>
+              <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                Active
+              </span>
             </div>
           </div>
 
@@ -947,6 +994,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                         value={draft.bio}
                         onChange={(e) => setDraft({ ...draft, bio: e.target.value })}
                         className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-3 py-1.5 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none resize-none"
+                      />
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="block text-[11px] font-bold text-[#0A1E5C]/70 dark:text-white/70 mb-0.5">
+                        WhatsApp Number (Other users can tap to chat on WhatsApp)
+                      </label>
+                      <input
+                        type="tel"
+                        value={draft.whatsappNumber || ''}
+                        onChange={(e) =>
+                          setDraft({ ...draft, whatsappNumber: e.target.value })
+                        }
+                        placeholder="e.g. 0712 345 678 or +254712345678"
+                        className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-3 py-2 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                       />
                     </div>
 

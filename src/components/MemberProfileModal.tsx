@@ -86,12 +86,22 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cover Banner */}
-            <div className="relative h-32 bg-gradient-to-r from-[#0B2E8F] via-[#1A6BFF] to-[#2B7FFF] px-4 py-3 flex items-start justify-between">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-sm px-3 py-1 text-[11px] font-extrabold text-white">
+            <div className="relative h-32 bg-gradient-to-r from-[#0B2E8F] via-[#1A6BFF] to-[#2B7FFF] px-4 py-3 flex items-start justify-between overflow-hidden">
+              {member.coverUrl && (
+                <>
+                  <img
+                    src={member.coverUrl}
+                    alt={`${member.name} cover`}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0A1430]/75 via-[#0A1430]/20 to-[#0A1430]/40" />
+                </>
+              )}
+              <div className="relative z-10 inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-sm px-3 py-1 text-[11px] font-extrabold text-white">
                 <img src="./favicon.svg" alt="" className="h-4 w-4" />
                 MONTE MEMBER
               </div>
-              <div className="flex items-center gap-2">
+              <div className="relative z-10 flex items-center gap-2">
                 <ThemeToggle compact />
                 <button
                   type="button"
@@ -158,6 +168,30 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                   Joined {member.memberSince}
                 </span>
               </div>
+
+              {/* Tap to Chat on WhatsApp */}
+              {member.whatsappNumber && (() => {
+                const digits = member.whatsappNumber.replace(/[^\d]/g, '');
+                const waDigits = digits.startsWith('0')
+                  ? `254${digits.slice(1)}`
+                  : digits.startsWith('7') || digits.startsWith('1')
+                  ? `254${digits}`
+                  : digits;
+                if (waDigits.length < 9) return null;
+                return (
+                  <a
+                    href={`https://wa.me/${waDigits}?text=${encodeURIComponent(
+                      `Hi ${member.name.split(' ')[0]}, I found you on Monte Events!`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 py-2.5 px-4 text-xs sm:text-sm font-extrabold text-white shadow-sm transition active:scale-95"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    WhatsApp {member.whatsappNumber} · Tap to Chat
+                  </a>
+                );
+              })()}
 
               {/* Preferred Event Vibes */}
               <div className="mt-5 space-y-2">

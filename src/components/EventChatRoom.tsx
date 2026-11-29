@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  CheckCheck,
   CheckCircle2,
   Clock,
   Film,
   Image as ImageIcon,
+  MoreVertical,
   Paperclip,
   Pin,
   Play,
@@ -65,6 +67,19 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
 }) => {
   const [text, setText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showPinned, setShowPinned] = useState(false);
   const [showSharedMedia, setShowSharedMedia] = useState(false);
@@ -178,22 +193,22 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
 
   return (
     <div
-      className={`relative flex flex-col min-h-0 rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] overflow-hidden shadow-sm ${className}`}
+      className={`relative flex flex-col min-h-0 rounded-none sm:rounded-3xl border-0 sm:border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] overflow-hidden shadow-sm ${className}`}
     >
-      {/* Chat Header — compact & non-overlapping on narrow phones */}
-      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white dark:bg-[#0B1A3A] px-2.5 sm:px-4 py-2.5 sm:py-3">
+      {/* WhatsApp-Style Chat Header — Clean Title + 3-Dot Dropdown Menu */}
+      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white dark:bg-[#0B1A3A] px-2.5 sm:px-4 py-2 sm:py-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
               aria-label="Back to chats"
-              className="md:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/70 dark:bg-[#13224A] text-[#0A1E5C] dark:text-white"
+              className="md:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[#F0F6FF] dark:hover:bg-[#13224A] text-[#0A1E5C] dark:text-white transition"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-5 w-5" />
             </button>
           )}
-          <div className="relative h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-xl sm:rounded-2xl bg-gradient-to-br from-[#0B2E8F] to-[#2B7FFF] flex items-center justify-center text-white font-extrabold text-xs sm:text-sm shadow">
+          <div className="relative h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-full bg-gradient-to-br from-[#0B2E8F] to-[#2B7FFF] flex items-center justify-center text-white font-extrabold text-xs sm:text-sm shadow">
             {event.name.slice(0, 2).toUpperCase()}
             <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 sm:h-3 sm:w-3 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-[#0B1A3A]" />
           </div>
@@ -210,12 +225,12 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
           </div>
         </div>
 
-        {/* Header Actions */}
-        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+        {/* Clean 3-Dot Dropdown Menu (Search, Pinned, Shared Media, Members, Add Member) */}
+        <div className="relative flex items-center gap-1 shrink-0" ref={menuRef}>
           <button
             type="button"
             onClick={() => setSearchOpen((s) => !s)}
-            className={`rounded-xl p-2 transition ${
+            className={`hidden sm:flex rounded-full p-2 transition ${
               searchOpen
                 ? 'bg-[#1A6BFF] text-white'
                 : 'text-[#0A1E5C]/70 dark:text-white/70 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A]'
@@ -224,59 +239,106 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
           >
             <Search className="h-4 w-4" />
           </button>
+
           <button
             type="button"
-            onClick={() => setShowPinned((p) => !p)}
-            className={`relative rounded-xl p-2 transition ${
-              showPinned
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="Chat options"
+            title="More options"
+            className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
+              menuOpen
                 ? 'bg-[#1A6BFF] text-white'
-                : 'text-[#0A1E5C]/70 dark:text-white/70 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A]'
+                : 'text-[#0A1E5C]/75 dark:text-white/80 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A]'
             }`}
-            title={`Pinned messages (${pinnedMessages.length})`}
           >
-            <Pin className="h-4 w-4" />
-            {pinnedMessages.length > 0 && !showPinned && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1A6BFF] px-1 text-[9px] font-extrabold text-white">
-                {pinnedMessages.length}
-              </span>
+            <MoreVertical className="h-5 w-5" />
+            {!menuOpen && pinnedMessages.length > 0 && (
+              <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#1A6BFF] ring-2 ring-white dark:ring-[#0B1A3A]" />
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowSharedMedia((m) => !m)}
-            className={`relative rounded-xl p-2 transition ${
-              showSharedMedia
-                ? 'bg-[#1A6BFF] text-white'
-                : 'text-[#0A1E5C]/70 dark:text-white/70 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A]'
-            }`}
-            title={`Shared Media (${media.length})`}
-          >
-            <ImageIcon className="h-4 w-4" />
-            {media.length > 0 && !showSharedMedia && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#2B7FFF] px-1 text-[9px] font-extrabold text-white">
-                {media.length}
-              </span>
-            )}
-          </button>
-          {isHost && (
-            <button
-              type="button"
-              onClick={() => setShowAddFriend(true)}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#F0F6FF] dark:bg-[#13224A] border border-[#D6E6FF] dark:border-[#2B7FFF]/30 px-2.5 py-1.5 text-xs font-bold text-[#1A6BFF] dark:text-[#2B7FFF] hover:bg-[#D6E6FF]/60 transition"
-              title="Add member to event"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Add</span>
-            </button>
+
+          {menuOpen && (
+            <div className="absolute right-0 top-full mt-1.5 w-52 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] shadow-2xl z-50 overflow-hidden p-1.5 space-y-0.5 animate-slide-up">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setSearchOpen((s) => !s);
+                }}
+                className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-bold text-[#0A1E5C] dark:text-white hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A] transition"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Search className="h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                  Search Messages
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowPinned((p) => !p);
+                }}
+                className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-bold text-[#0A1E5C] dark:text-white hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A] transition"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Pin className="h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                  Pinned Messages
+                </span>
+                {pinnedMessages.length > 0 && (
+                  <span className="rounded-full bg-[#1A6BFF] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                    {pinnedMessages.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowSharedMedia((m) => !m);
+                }}
+                className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-bold text-[#0A1E5C] dark:text-white hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A] transition"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <ImageIcon className="h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                  Shared Media
+                </span>
+                {media.length > 0 && (
+                  <span className="rounded-full bg-[#F0F6FF] dark:bg-[#0B1A3A] px-1.5 py-0.5 text-[10px] font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF]">
+                    {media.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowMembers(true);
+                }}
+                className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-bold text-[#0A1E5C] dark:text-white hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A] transition"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Users className="h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                  Room Members
+                </span>
+                <span className="text-[10px] font-extrabold text-[#0A1E5C]/55 dark:text-white/55">
+                  {event.guests.length + 1}
+                </span>
+              </button>
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setShowAddFriend(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-[#1A6BFF] dark:text-[#2B7FFF] hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A] transition"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  Add Guest to Room
+                </button>
+              )}
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => setShowMembers(true)}
-            className="rounded-xl p-2 text-[#0A1E5C]/70 dark:text-white/70 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A] transition"
-            title="View members & payment status"
-          >
-            <Users className="h-4 w-4" />
-          </button>
         </div>
       </div>
 
@@ -482,6 +544,27 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
                   <p className="leading-relaxed whitespace-pre-wrap break-words">
                     {msg.text}
                   </p>
+                  <div
+                    className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
+                      msg.isMe
+                        ? 'text-white/80'
+                        : 'text-[#0A1E5C]/50 dark:text-white/50'
+                    }`}
+                  >
+                    <span>{msg.timestamp}</span>
+                    {msg.isMe && (
+                      <CheckCheck
+                        className={`h-3.5 w-3.5 ${
+                          onlineGuests.length > 0
+                            ? 'text-[#38BDF8]'
+                            : 'text-white/65'
+                        }`}
+                        aria-label={
+                          onlineGuests.length > 0 ? 'Read by squad' : 'Delivered'
+                        }
+                      />
+                    )}
+                  </div>
                 </div>
 
                 {/* Hover / Quick Action Bar: Reactions + Reply + Pin */}

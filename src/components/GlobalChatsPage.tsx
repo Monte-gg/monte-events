@@ -140,12 +140,12 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
   };
 
   return (
-    <div className="w-full h-full flex-1 min-h-0 flex flex-col p-2 sm:p-3 lg:p-4 overflow-hidden animate-slide-up">
-      {/* Full-height spacious split chat centre */}
-      <div className="flex-1 min-h-0 flex gap-3 overflow-hidden">
+    <div className="w-full h-full flex-1 min-h-0 flex flex-col p-0 sm:p-3 lg:p-4 overflow-hidden animate-slide-up">
+      {/* Full-height WhatsApp-style spacious split chat centre */}
+      <div className="flex-1 min-h-0 flex gap-0 sm:gap-3 overflow-hidden">
         {/* Left: Events & Friends Chat List Sidebar */}
         <div
-          className={`w-full md:w-72 xl:w-80 shrink-0 h-full min-h-0 flex flex-col rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] overflow-hidden shadow-sm ${
+          className={`w-full md:w-72 xl:w-80 shrink-0 h-full min-h-0 flex flex-col rounded-none sm:rounded-3xl border-0 sm:border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] overflow-hidden shadow-sm ${
             mobileShowChat ? 'hidden md:flex' : 'flex'
           }`}
         >

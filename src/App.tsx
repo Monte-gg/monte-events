@@ -2358,6 +2358,8 @@ function MonteAppContent() {
         location: updated.location,
         bio: updated.bio,
         avatar_url: updated.avatarUrl,
+        cover_url: updated.coverUrl || '',
+        whatsapp_number: updated.whatsappNumber || '',
         ...(updated.verified ? { account_verified: true, profile_completed: true } : {}),
       },
     });

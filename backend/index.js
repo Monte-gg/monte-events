@@ -153,6 +153,8 @@ app.get('/api/members', async (_req, res) => {
         location: p?.location || 'Nairobi, KE',
         memberSince,
         avatarUrl: p?.avatar_url || meta.avatar_url || meta.picture || '',
+        coverUrl: meta.cover_url || '',
+        whatsappNumber: meta.whatsapp_number || meta.phone || '',
         initials,
         preferredTypes:
           Array.isArray(p?.preferred_types) && p.preferred_types.length > 0
