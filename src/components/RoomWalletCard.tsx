@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MonteEvent, PayoutRecord, UserProfile } from '../types';
 import { formatKES } from '../data/sampleData';
+import { validateKenyanPhone } from '../lib/validation';
 import { supabase } from '../lib/supabase';
 import {
   fetchEventPayoutsOnApi,
@@ -164,11 +165,12 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
   };
 
   const handleConfirmWithdraw = async () => {
-    const cleanPhone = payoutPhone.trim();
-    if (!cleanPhone) {
-      setErrorMsg('Enter your M-PESA phone number (e.g. 0712 345 678).');
+    const phoneCheck = validateKenyanPhone(payoutPhone, { requireSafaricom: true });
+    if (!phoneCheck.valid) {
+      setErrorMsg(phoneCheck.error || 'Please enter a valid Safaricom M-PESA number.');
       return;
     }
+    const cleanPhone = phoneCheck.mpesa254 || payoutPhone.trim();
     setConfirmOpen(false);
     setErrorMsg(null);
     setWithdrawing(true);
@@ -315,8 +317,13 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
               disabled={!canWithdraw}
               onClick={() => {
                 setErrorMsg(null);
-                if (!payoutPhone.trim()) {
-                  setErrorMsg('Enter your M-PESA payout phone number first.');
+                const phoneCheck = validateKenyanPhone(payoutPhone, {
+                  requireSafaricom: true,
+                });
+                if (!phoneCheck.valid) {
+                  setErrorMsg(
+                    phoneCheck.error || 'Please enter a valid Safaricom M-PESA number.'
+                  );
                   return;
                 }
                 setConfirmOpen(true);

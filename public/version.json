@@ -1,6 +1,6 @@
 {
-  "version": "2.6.1",
+  "version": "2.7.0",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Room hosts are automatically marked Paid with zero duplicate host entries in Guests or Chat, plus a 'Done — Take Me to the App' deep-link handoff after web/Google login."
+  "releaseNotes": "Added strict Email (MX + typo + disposable), Kenyan Phone (Safaricom M-PESA), and 5-rule Strong Password validation; remembered trusted devices for Google Sign-In; fixed 'Done — Take Me to the App' Android launch and the Already Updated loop."
 }

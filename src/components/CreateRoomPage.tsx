@@ -44,6 +44,7 @@ import {
   SubEvent,
 } from '../types';
 import { uploadFileToStorage } from '../lib/monteService';
+import { validateKenyanPhone } from '../lib/validation';
 import { supabase } from '../lib/supabase';
 import {
   fetchDirectUnlockStatusOnApi,
@@ -649,8 +650,14 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
       setUnlockStage('error');
       return;
     }
-    if (!cleanUnlockPhone || cleanUnlockPhone.length < 9) {
-      setUnlockError('Enter your M-PESA phone number (07... / 01...) to pay the KES 40 unlock fee.');
+    const unlockPhoneCheck = validateKenyanPhone(cleanUnlockPhone, {
+      requireSafaricom: true,
+    });
+    if (!unlockPhoneCheck.valid) {
+      setUnlockError(
+        unlockPhoneCheck.error ||
+          'Please enter a valid Safaricom M-PESA number to pay the KES 40 unlock fee.'
+      );
       setUnlockStage('error');
       return;
     }

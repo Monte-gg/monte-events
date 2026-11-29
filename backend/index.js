@@ -24,6 +24,11 @@ import {
   isProwlpayConfigured,
   normalizeKenyanPhone,
 } from './prowlpay.js';
+import {
+  validateEmailWithMx,
+  validateKenyanPhone,
+  validateStrongPassword,
+} from './validation.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -1093,19 +1098,82 @@ app.post('/api/emails/welcome', async (req, res) => {
   }
 });
 
+// 1a. POST /api/auth/validate-signup — Strict Email (MX lookup + disposable), Kenyan Phone & Strong Password check
+app.post('/api/auth/validate-signup', async (req, res) => {
+  try {
+    const { email = '', phone = '', password = '' } = req.body || {};
+    const emailCheck = await validateEmailWithMx(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({
+        ok: false,
+        field: 'email',
+        error: emailCheck.error,
+        suggestion: emailCheck.suggestion || null,
+      });
+    }
+    if (String(phone).trim()) {
+      const phoneCheck = validateKenyanPhone(phone);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({
+          ok: false,
+          field: 'phone',
+          error: phoneCheck.error,
+        });
+      }
+    }
+    if (password !== undefined && password !== null && String(password).length > 0) {
+      const pwCheck = validateStrongPassword(password);
+      if (!pwCheck.valid) {
+        return res.status(400).json({
+          ok: false,
+          field: 'password',
+          error: pwCheck.error,
+        });
+      }
+    }
+    return res.json({ ok: true, normalizedEmail: emailCheck.normalized });
+  } catch (err) {
+    console.error('POST /api/auth/validate-signup failed:', err);
+    return res.status(500).json({ ok: false, error: 'Validation check failed.' });
+  }
+});
+
 // 1b. POST /api/auth/signup — Create account & send Confirmation Email via Brevo (never via Supabase default mailer)
 app.post('/api/auth/signup', async (req, res) => {
   if (!requireSupabase(res)) return;
   try {
     const { name = '', email = '', password = '', phone = '' } = req.body || {};
-    const cleanEmail = String(email).trim().toLowerCase();
     const cleanName = String(name).trim();
-    const cleanPhone = String(phone).trim();
-    if (!cleanEmail || !cleanEmail.includes('@') || !password || String(password).length < 6) {
+    const cleanPhoneRaw = String(phone).trim();
+
+    const emailCheck = await validateEmailWithMx(email);
+    if (!emailCheck.valid) {
       return res.status(400).json({
         ok: false,
-        error: 'Valid email and password (at least 6 characters) are required.',
+        error: emailCheck.error || 'Please enter a valid email address.',
+        suggestion: emailCheck.suggestion || null,
       });
+    }
+    const cleanEmail = emailCheck.normalized;
+
+    const pwCheck = validateStrongPassword(password);
+    if (!pwCheck.valid) {
+      return res.status(400).json({
+        ok: false,
+        error: pwCheck.error || 'Password does not meet security requirements.',
+      });
+    }
+
+    let cleanPhone = '';
+    if (cleanPhoneRaw) {
+      const phoneCheck = validateKenyanPhone(cleanPhoneRaw);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({
+          ok: false,
+          error: phoneCheck.error || 'Please enter a valid Kenyan phone number.',
+        });
+      }
+      cleanPhone = phoneCheck.e164 || cleanPhoneRaw;
     }
 
     const { data, error } = await supabase.auth.admin.generateLink({
@@ -1653,13 +1721,14 @@ app.post('/api/payments/stk-push', async (req, res) => {
       });
     }
 
-    const normalizedPhone = normalizeKenyanPhone(phone);
-    if (!normalizedPhone) {
+    const phoneCheck = validateKenyanPhone(phone, { requireSafaricom: true });
+    if (!phoneCheck.valid) {
       return res.status(400).json({
         success: false,
-        error: 'Enter a valid Kenyan M-PESA number (e.g. 0712 345 678 or 0112 345 678).',
+        error: phoneCheck.error || 'Please enter a valid Safaricom M-PESA number.',
       });
     }
+    const normalizedPhone = phoneCheck.mpesa254 || normalizeKenyanPhone(phone);
 
     const ticketAmount = Math.round(Number(amount));
     if (!ticketAmount || ticketAmount < 1) {
@@ -2375,13 +2444,14 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
     const rawPhone =
       String(req.body?.phoneNumber || '').trim() ||
       String(event.host_mpesa_phone || event.mpesa_number || '').trim();
-    const normalizedPhone = normalizeKenyanPhone(rawPhone);
-    if (!normalizedPhone) {
+    const phoneCheck = validateKenyanPhone(rawPhone, { requireSafaricom: true });
+    if (!phoneCheck.valid) {
       return res.status(400).json({
         success: false,
-        error: 'Enter a valid Kenyan M-PESA payout phone number (e.g. 0712 345 678 or 0112 345 678).',
+        error: phoneCheck.error || 'Please enter a valid Safaricom M-PESA number.',
       });
     }
+    const normalizedPhone = phoneCheck.mpesa254 || normalizeKenyanPhone(rawPhone);
 
     // Save host_mpesa_phone onto the event for convenience
     await Promise.allSettled([

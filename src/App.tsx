@@ -212,6 +212,10 @@ function MonteAppContent() {
     userId: string;
   } | null>(null);
   const [showOpenInAppPrompt, setShowOpenInAppPrompt] = useState(false);
+  const [securityReloginPrompt, setSecurityReloginPrompt] = useState<{
+    open: boolean;
+    userId: string;
+  }>({ open: false, userId: '' });
   const [authModal, setAuthModal] = useState<{
     open: boolean;
     mode: 'login' | 'signup';
@@ -368,7 +372,8 @@ function MonteAppContent() {
         profileCompleted: metaVerified || prev.profileCompleted,
       }));
 
-      // Google Sign-In Password Gate: first-time Google users set a password; returning Google users enter their password
+      // Google Sign-In Password Gate: first-time Google users set a password; returning Google users
+      // only enter their password on a NEW device (trusted devices are remembered in localStorage).
       const appMeta = (sessionUser.app_metadata || {}) as Record<string, unknown>;
       const providers = Array.isArray(appMeta.providers)
         ? (appMeta.providers as string[])
@@ -376,11 +381,11 @@ function MonteAppContent() {
       const isGoogleUser =
         appMeta.provider === 'google' || providers.includes('google');
       const hasGooglePassword = Boolean(meta.google_password_set);
-      const pwUnlocked =
+      const isTrustedDevice =
         typeof window !== 'undefined' &&
-        window.sessionStorage.getItem(`monte-pw-unlocked-${uid}`) === '1';
+        window.localStorage.getItem(`monte-trusted-device-${uid}`) === '1';
 
-      if (isGoogleUser && !pwUnlocked && sessionUser.email) {
+      if (isGoogleUser && !isTrustedDevice && sessionUser.email) {
         setGooglePasswordGate({
           mode: hasGooglePassword ? 'verify' : 'setup',
           email: sessionUser.email,
@@ -388,6 +393,18 @@ function MonteAppContent() {
           avatarUrl: googleAvatar || undefined,
           userId: uid,
         });
+      }
+
+      // One-time Security Upgrade Re-Login Notice for already-signed-in users (v2.7.0)
+      if (typeof window !== 'undefined' && !isRecentSignup) {
+        try {
+          const verifiedKey = `monte-security-relogin-v270-${uid}`;
+          if (window.localStorage.getItem(verifiedKey) !== '1') {
+            setSecurityReloginPrompt({ open: true, userId: uid });
+          }
+        } catch {
+          // ignore storage errors
+        }
       }
 
       // Automatically prompt brand-new users right after creating an account to complete their profile
@@ -1378,6 +1395,15 @@ function MonteAppContent() {
         setUser((prev) => ({ ...prev, ...dbProfile }));
       }
     });
+    if (payload?.userId && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(`monte-trusted-device-${payload.userId}`, '1');
+        window.localStorage.setItem(`monte-security-relogin-v270-${payload.userId}`, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setSecurityReloginPrompt({ open: false, userId: '' });
     setIsAuthenticated(true);
     setCurrentPage('dashboard');
     if (!Capacitor.isNativePlatform()) {
@@ -1387,19 +1413,8 @@ function MonteAppContent() {
   };
 
   const handleLogout = async () => {
-    if (typeof window !== 'undefined') {
-      try {
-        for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
-          const k = window.sessionStorage.key(i);
-          if (k && k.startsWith('monte-pw-unlocked-')) {
-            window.sessionStorage.removeItem(k);
-          }
-        }
-      } catch {
-        // ignore storage errors
-      }
-    }
     setGooglePasswordGate(null);
+    setSecurityReloginPrompt({ open: false, userId: '' });
     if (!isGuestMode) {
       await signOutSupabase();
     }
@@ -2880,14 +2895,19 @@ function MonteAppContent() {
           onUnlocked={() => {
             if (typeof window !== 'undefined') {
               try {
-                window.sessionStorage.setItem(
-                  `monte-pw-unlocked-${googlePasswordGate.userId}`,
+                window.localStorage.setItem(
+                  `monte-trusted-device-${googlePasswordGate.userId}`,
+                  '1'
+                );
+                window.localStorage.setItem(
+                  `monte-security-relogin-v270-${googlePasswordGate.userId}`,
                   '1'
                 );
               } catch {
                 // ignore storage errors
               }
             }
+            setSecurityReloginPrompt({ open: false, userId: '' });
             setGooglePasswordGate(null);
             if (!Capacitor.isNativePlatform()) {
               setShowOpenInAppPrompt(true);
@@ -2898,6 +2918,56 @@ function MonteAppContent() {
           }}
           onShowToast={showToast}
         />
+      )}
+
+      {/* One-Time Security Upgrade Re-Login Notice for Already-Signed-In Users */}
+      {securityReloginPrompt.open && !googlePasswordGate && isAuthenticated && !isGuestMode && (
+        <div className="fixed inset-0 z-[102] flex items-center justify-center bg-[#060E24]/80 backdrop-blur-md p-4">
+          <div className="w-full max-w-md rounded-3xl border border-[#2B7FFF]/35 bg-white dark:bg-[#0E1B3D] shadow-2xl p-6 space-y-4 animate-slide-up">
+            <div className="space-y-1.5 text-center">
+              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1A6BFF]/15 text-[#1A6BFF] dark:text-[#38BDF8] font-black text-xl">
+                🔒
+              </div>
+              <h3 className="text-lg font-extrabold text-[#0A1E5C] dark:text-white">
+                Security Upgrade — Please Sign In Again
+              </h3>
+              <p className="text-xs sm:text-sm text-[#0A1E5C]/70 dark:text-white/70 leading-relaxed">
+                We upgraded Monte Events with stricter email, Kenyan phone, and strong password protection. Please sign in again once to verify your password and account details.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSecurityReloginPrompt({ open: false, userId: '' });
+                  void handleLogout();
+                }}
+                className="w-full rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] py-3 text-sm font-extrabold text-white shadow-monte transition active:scale-95"
+              >
+                Sign In Again Now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (securityReloginPrompt.userId && typeof window !== 'undefined') {
+                    try {
+                      window.localStorage.setItem(
+                        `monte-security-relogin-v270-${securityReloginPrompt.userId}`,
+                        '1'
+                      );
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  setSecurityReloginPrompt({ open: false, userId: '' });
+                }}
+                className="w-full rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 py-2.5 text-xs font-bold text-[#0A1E5C]/75 dark:text-white/75 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A] transition"
+              >
+                Remind Me Later
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Post-Login "Done — Take Me to the App" Handoff Modal (Web only) */}

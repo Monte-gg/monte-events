@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { requestPasswordResetOnApi } from '../lib/api';
+import { validateStrongPassword } from '../lib/validation';
+import { PasswordStrengthChecklist } from './PasswordStrengthChecklist';
 
 interface GooglePasswordGateModalProps {
   mode: 'setup' | 'verify';
@@ -55,13 +57,18 @@ export const GooglePasswordGateModal: React.FC<GooglePasswordGateModalProps> = (
     setError(null);
     setNotice(null);
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-
-    if (mode === 'setup' && password !== confirmPassword) {
-      setError('Passwords do not match. Please re-enter.');
+    if (mode === 'setup') {
+      const pwCheck = validateStrongPassword(password);
+      if (!pwCheck.valid) {
+        setError(pwCheck.error || 'Password does not meet all 5 strength requirements.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match. Please re-enter.');
+        return;
+      }
+    } else if (!password.trim()) {
+      setError('Please enter your password.');
       return;
     }
 
@@ -204,28 +211,39 @@ export const GooglePasswordGateModal: React.FC<GooglePasswordGateModalProps> = (
           </div>
 
           {mode === 'setup' && (
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1">
-                Confirm Password
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF]" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter your password"
-                  className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] pl-10 pr-4 py-3 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
-                />
+            <>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1">
+                  Confirm Password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF]" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] pl-10 pr-4 py-3 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
+              <PasswordStrengthChecklist
+                password={password}
+                confirmPassword={confirmPassword}
+                showConfirmCheck
+              />
+            </>
           )}
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={
+              loading ||
+              (mode === 'setup' &&
+                (!validateStrongPassword(password).valid || password !== confirmPassword))
+            }
             className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] disabled:opacity-60 py-3.5 text-sm font-extrabold text-white shadow-monte transition active:scale-95"
           >
             {loading ? (

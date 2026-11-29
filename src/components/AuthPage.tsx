@@ -23,6 +23,12 @@ import { EASE_SKIPER, MagneticButton, SPRING_SNAPPY } from './MotionPrimitives';
 import { signInWithEmail } from '../lib/monteService';
 import { requestPasswordResetOnApi, signUpViaBrevoOnApi } from '../lib/api';
 import { supabase } from '../lib/supabaseClient.js';
+import {
+  validateEmailStrict,
+  validateKenyanPhone,
+  validateStrongPassword,
+} from '../lib/validation';
+import { PasswordStrengthChecklist } from './PasswordStrengthChecklist';
 
 interface AuthPageProps {
   onLogin: (payload?: {
@@ -55,8 +61,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const emailCheck = validateEmailStrict(email);
+  const phoneCheck = validateKenyanPhone(phone, { allowEmpty: false });
+  const passwordCheck = validateStrongPassword(password);
+  const passwordsMatch = password.length > 0 && password === confirmPassword;
+  const canSubmitForm =
+    mode === 'signup'
+      ? Boolean(name.trim()) &&
+        emailCheck.valid &&
+        phoneCheck.valid &&
+        passwordCheck.valid &&
+        passwordsMatch
+      : emailCheck.valid && password.length > 0;
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [magicLinkLoading, setMagicLinkLoading] = useState(false);
@@ -150,11 +170,27 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           setAuthError('Please enter your full name.');
           return;
         }
+        if (!emailCheck.valid) {
+          setAuthError(emailCheck.error || 'Please enter a valid email address.');
+          return;
+        }
+        if (!phoneCheck.valid) {
+          setAuthError(phoneCheck.error || 'Please enter a valid Kenyan phone number.');
+          return;
+        }
+        if (!passwordCheck.valid) {
+          setAuthError(passwordCheck.error || 'Please enter a stronger password.');
+          return;
+        }
+        if (!passwordsMatch) {
+          setAuthError('Passwords do not match.');
+          return;
+        }
         const apiRes = await signUpViaBrevoOnApi({
           name: name.trim(),
-          email: email.trim(),
+          email: emailCheck.normalized,
           password,
-          phone: phone.trim(),
+          phone: phoneCheck.e164 || phone.trim(),
         });
         if (!apiRes.ok) {
           setAuthError(apiRes.error || 'Could not create account. Please try again.');
@@ -564,18 +600,49 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 if (authError) setAuthError(null);
                 if (magicLinkSent) setMagicLinkSent(false);
               }}
-              placeholder="you@example.com"
+              placeholder="you@gmail.com"
               required
-              className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-4 py-2.5 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/40 dark:placeholder:text-white/40 focus:border-[#1A6BFF] focus:outline-none focus:ring-2 focus:ring-[#1A6BFF]/20"
+              className={`w-full rounded-xl border bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-10 py-2.5 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/40 dark:placeholder:text-white/40 focus:outline-none focus:ring-2 ${
+                email.trim()
+                  ? emailCheck.valid
+                    ? 'border-emerald-500/70 focus:border-emerald-500 focus:ring-emerald-500/20'
+                    : 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                  : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 focus:border-[#1A6BFF] focus:ring-[#1A6BFF]/20'
+              }`}
             />
+            {email.trim() && emailCheck.valid && (
+              <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-emerald-500" />
+            )}
           </div>
+          {email.trim() && !emailCheck.valid && (
+            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-semibold text-red-600 dark:text-red-400">
+              <span>{emailCheck.error}</span>
+              {emailCheck.suggestion && (
+                <button
+                  type="button"
+                  onClick={() => setEmail(emailCheck.suggestion!)}
+                  className="shrink-0 rounded-lg bg-[#1A6BFF]/10 px-2 py-0.5 text-[11px] font-extrabold text-[#1A6BFF] dark:text-[#38BDF8] hover:underline"
+                >
+                  Use {emailCheck.suggestion}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {mode === 'signup' && (
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
-              Phone Number
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70">
+                Kenyan Phone Number
+              </label>
+              {phone.trim() && phoneCheck.valid && phoneCheck.network && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {phoneCheck.network}
+                </span>
+              )}
+            </div>
             <div className="relative">
               <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
               <input
@@ -585,10 +652,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   setPhone(e.target.value);
                   if (authError) setAuthError(null);
                 }}
-                placeholder="+254 7XX XXX XXX"
-                className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-4 py-2.5 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/40 dark:placeholder:text-white/40 focus:border-[#1A6BFF] focus:outline-none focus:ring-2 focus:ring-[#1A6BFF]/20"
+                placeholder="0712 345 678 or +254712345678"
+                required
+                className={`w-full rounded-xl border bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-10 py-2.5 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/40 dark:placeholder:text-white/40 focus:outline-none focus:ring-2 ${
+                  phone.trim()
+                    ? phoneCheck.valid
+                      ? 'border-emerald-500/70 focus:border-emerald-500 focus:ring-emerald-500/20'
+                      : 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                    : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 focus:border-[#1A6BFF] focus:ring-[#1A6BFF]/20'
+                }`}
               />
+              {phone.trim() && phoneCheck.valid && (
+                <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-emerald-500" />
+              )}
             </div>
+            {phone.trim() && !phoneCheck.valid && (
+              <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                {phoneCheck.error}
+              </p>
+            )}
           </div>
         )}
 
@@ -605,7 +687,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 setPassword(e.target.value);
                 if (authError) setAuthError(null);
               }}
-              placeholder="Enter your password"
+              placeholder={mode === 'signup' ? 'Create a strong password' : 'Enter your password'}
               required
               className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-10 py-2.5 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/40 dark:placeholder:text-white/40 focus:border-[#1A6BFF] focus:outline-none focus:ring-2 focus:ring-[#1A6BFF]/20"
             />
@@ -635,6 +717,50 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           )}
         </div>
 
+        {mode === 'signup' && (
+          <>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
+                Confirm Password
+              </label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (authError) setAuthError(null);
+                  }}
+                  placeholder="Re-enter your password"
+                  required
+                  className={`w-full rounded-xl border bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] pl-10 pr-10 py-2.5 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/40 dark:placeholder:text-white/40 focus:outline-none focus:ring-2 ${
+                    confirmPassword
+                      ? passwordsMatch
+                        ? 'border-emerald-500/70 focus:border-emerald-500 focus:ring-emerald-500/20'
+                        : 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                      : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 focus:border-[#1A6BFF] focus:ring-[#1A6BFF]/20'
+                  }`}
+                />
+                {confirmPassword && passwordsMatch && (
+                  <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-emerald-500" />
+                )}
+              </div>
+              {confirmPassword && !passwordsMatch && (
+                <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                  Passwords do not match.
+                </p>
+              )}
+            </div>
+
+            <PasswordStrengthChecklist
+              password={password}
+              confirmPassword={confirmPassword}
+              showConfirmCheck
+            />
+          </>
+        )}
+
         {authError && (
           <p className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-600 dark:text-red-400">
             {authError}
@@ -650,7 +776,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
         <button
           type="submit"
-          disabled={loading || googleLoading || magicLinkLoading}
+          disabled={loading || googleLoading || magicLinkLoading || !canSubmitForm}
           className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] disabled:opacity-60 py-3.5 text-sm font-extrabold text-white shadow-monte transition active:scale-[0.99]"
         >
           {loading ? (

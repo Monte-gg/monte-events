@@ -29,6 +29,7 @@ import {
 } from '../types';
 import { EVENT_TYPES, formatDateShort, formatKES } from '../data/sampleData';
 import { uploadFileToStorage } from '../lib/monteService';
+import { validateEmailStrict, validateKenyanPhone } from '../lib/validation';
 import { motion } from 'motion/react';
 import { MonteLogo } from './MonteLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -142,6 +143,36 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (draft.email.trim()) {
+      const emailCheck = validateEmailStrict(draft.email);
+      if (!emailCheck.valid) {
+        onShowToast(emailCheck.error || 'Please enter a valid email address.');
+        return;
+      }
+    }
+    if (draft.phone.trim()) {
+      const phoneCheck = validateKenyanPhone(draft.phone);
+      if (!phoneCheck.valid) {
+        onShowToast(phoneCheck.error || 'Please enter a valid Kenyan phone number.');
+        return;
+      }
+    }
+    if (draft.mpesaNumber.trim() && draft.mpesaNumber.trim() !== 'Not linked') {
+      const mpesaCheck = validateKenyanPhone(draft.mpesaNumber, {
+        requireSafaricom: true,
+      });
+      if (!mpesaCheck.valid) {
+        onShowToast(mpesaCheck.error || 'Please enter a valid Safaricom M-PESA number.');
+        return;
+      }
+    }
+    if ((draft.whatsappNumber || '').trim()) {
+      const waCheck = validateKenyanPhone(draft.whatsappNumber || '');
+      if (!waCheck.valid) {
+        onShowToast(waCheck.error || 'Please enter a valid Kenyan WhatsApp number.');
+        return;
+      }
+    }
     const parts = draft.name.trim().split(' ');
     const initials = (
       (parts[0]?.[0] || 'M') + (parts[1]?.[0] || parts[0]?.[1] || 'E')

@@ -18,6 +18,7 @@ import {
   initiatePayheroStkPushOnApi,
 } from '../lib/api';
 import { SPRING_POP, SPRING_SNAPPY } from './MotionPrimitives';
+import { validateKenyanPhone } from '../lib/validation';
 
 interface MpesaStkPayModalProps {
   open: boolean;
@@ -146,13 +147,15 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
     }, 3000);
   };
 
+  const phoneCheck = validateKenyanPhone(phone, { requireSafaricom: true });
+
   const handleSubmitCharge = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = phone.trim();
-    if (!cleaned) {
-      setErrorMsg('Please enter your M-PESA phone number (07XX or 01XX).');
+    if (!phoneCheck.valid) {
+      setErrorMsg(phoneCheck.error || 'Please enter a valid Safaricom M-PESA number.');
       return;
     }
+    const cleaned = phoneCheck.mpesa254 || phone.trim();
     setErrorMsg(null);
     setStage('submitting');
 
@@ -300,22 +303,45 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
             {(stage === 'form' || stage === 'submitting') && (
               <form onSubmit={handleSubmitCharge} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
-                    Your M-PESA Phone Number
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70">
+                      Your Safaricom M-PESA Number
+                    </label>
+                    {phone.trim() && phoneCheck.valid && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Safaricom M-PESA
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="tel"
                     inputMode="tel"
                     required
                     disabled={stage === 'submitting'}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
                     placeholder="e.g. 0712 345 678 or 0112 345 678"
-                    className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-3 text-sm font-bold text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
+                    className={`w-full rounded-xl border bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-3 text-sm font-bold text-[#0A1E5C] dark:text-white focus:outline-none ${
+                      phone.trim()
+                        ? phoneCheck.valid
+                          ? 'border-emerald-500/70 focus:border-emerald-500'
+                          : 'border-red-400 focus:border-red-500'
+                        : 'border-[#D6E6FF] dark:border-[#2B7FFF]/35 focus:border-emerald-500'
+                    }`}
                   />
-                  <p className="mt-1.5 text-[11px] text-[#0A1E5C]/60 dark:text-white/60">
-                    An M-PESA PIN prompt will pop up directly on this phone number.
-                  </p>
+                  {phone.trim() && !phoneCheck.valid ? (
+                    <p className="mt-1.5 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                      {phoneCheck.error}
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-[11px] text-[#0A1E5C]/60 dark:text-white/60">
+                      An M-PESA PIN prompt will pop up directly on this Safaricom number.
+                    </p>
+                  )}
                 </div>
 
                 {errorMsg && (
@@ -336,7 +362,7 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={stage === 'submitting' || phone.trim().length < 9}
+                    disabled={stage === 'submitting' || !phoneCheck.valid}
                     className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-55 px-5 py-3 text-sm font-extrabold text-white shadow-lg transition active:scale-95"
                   >
                     {stage === 'submitting' ? (

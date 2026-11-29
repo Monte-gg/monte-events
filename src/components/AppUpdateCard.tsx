@@ -34,16 +34,58 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
   const [progressDetail, setProgressDetail] = useState('');
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [dismissedVersion, setDismissedVersion] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem('monte-dismissed-update-version') || '';
+    } catch {
+      return '';
+    }
+  });
 
-  const hasUpdate = Boolean(updateInfo?.hasUpdate);
+  const rawHasUpdate = Boolean(updateInfo?.hasUpdate);
+  const isDismissedForVersion = Boolean(
+    updateInfo?.latestVersion && dismissedVersion === updateInfo.latestVersion
+  );
+  const hasUpdate = rawHasUpdate && !isDismissedForVersion;
 
   if (!hasUpdate && !showWhenUpToDate) {
     return null;
   }
 
+  const handleDismissCurrentVersion = (reloadWebIfNeeded = false) => {
+    const latest = updateInfo?.latestVersion || '';
+    if (latest && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('monte-dismissed-update-version', latest);
+      } catch {
+        // ignore storage errors
+      }
+      setDismissedVersion(latest);
+    }
+    setModalOpen(false);
+    // On Web (including Google Sign-In sessions), force a clean cache-busted reload once
+    // so the browser drops any stale JS bundle instead of re-prompting for updates.
+    if (reloadWebIfNeeded && !isNativeApp() && latest && typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('v') !== latest) {
+        url.searchParams.set('v', latest);
+        window.location.replace(url.toString());
+      }
+    }
+  };
+
   const handleCheck = async () => {
     setChecking(true);
     setCheckedFeedback(null);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('monte-dismissed-update-version');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setDismissedVersion('');
     await onCheckUpdate();
     setChecking(false);
     setCheckedFeedback(
@@ -247,10 +289,7 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setModalOpen(false);
-                void handleCheck();
-              }}
+              onClick={() => handleDismissCurrentVersion(true)}
               className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-[#2B7FFF]/45 bg-transparent hover:bg-[#13224A] py-3 text-xs font-extrabold text-[#38BDF8] transition"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -259,7 +298,7 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
 
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              onClick={() => handleDismissCurrentVersion(false)}
               className="text-xs font-semibold text-white/55 hover:text-white transition"
             >
               Skip &amp; Continue

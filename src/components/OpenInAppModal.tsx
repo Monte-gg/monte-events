@@ -29,19 +29,16 @@ export const OpenInAppModal: React.FC<OpenInAppModalProps> = ({
 
   if (!open || typeof document === 'undefined') return null;
 
-  const handleOpenApp = () => {
-    setLaunched(true);
-    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-    const isAndroid = /android/i.test(ua);
-    const fallback = encodeURIComponent('https://monte-gg.github.io/monte-events/');
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isAndroid = /android/i.test(ua);
+  // Direct Android Intent URL WITHOUT S.browser_fallback_url redirecting back to the website,
+  // so Android launches the installed Monte Events APK directly instead of reopening the browser.
+  const openAppHref = isAndroid
+    ? 'intent://open#Intent;scheme=monteevents;package=com.monteevents.app;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'
+    : 'monteevents://open';
 
-    if (isAndroid) {
-      // Android Intent URL: launches the installed Monte Events APK directly,
-      // and gracefully falls back to the web app if the APK isn't installed yet.
-      window.location.href = `intent://open#Intent;scheme=monteevents;package=com.monteevents.app;S.browser_fallback_url=${fallback};end`;
-    } else {
-      window.location.href = 'monteevents://open';
-    }
+  const handleOpenAppClick = () => {
+    setLaunched(true);
   };
 
   return createPortal(
@@ -72,15 +69,15 @@ export const OpenInAppModal: React.FC<OpenInAppModalProps> = ({
 
         {/* Actions */}
         <div className="space-y-2.5">
-          <button
-            type="button"
-            onClick={handleOpenApp}
+          <a
+            href={openAppHref}
+            onClick={handleOpenAppClick}
             className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] py-3.5 px-4 text-sm font-extrabold text-white shadow-monte transition active:scale-95"
           >
             <Smartphone className="h-4 w-4 shrink-0" />
             Done — Take Me to the App
             <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-85" />
-          </button>
+          </a>
 
           <button
             type="button"
