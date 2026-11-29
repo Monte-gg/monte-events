@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCheck,
   MapPin,
   MessageCircle,
   Search,
@@ -253,21 +254,42 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
                             {lastMsg?.timestamp || 'New'}
                           </span>
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-[#0A1E5C]/70 dark:text-white/70">
-                          {lastMsg
-                            ? `${lastMsg.isMe ? 'You' : lastMsg.senderName.split(' ')[0]}: ${lastMsg.text}`
-                            : 'No messages yet — say hi!'}
-                        </p>
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          <p className="truncate text-xs text-[#0A1E5C]/70 dark:text-white/70">
+                            {lastMsg
+                              ? `${lastMsg.isMe ? 'You' : lastMsg.senderName.split(' ')[0]}: ${lastMsg.text}`
+                              : 'No messages yet — say hi!'}
+                          </p>
+                          {lastMsg?.isMe && (
+                            <CheckCheck
+                              className={`h-4 w-4 shrink-0 ${
+                                onlineCount > 1 && ev.unreadCount === 0
+                                  ? 'text-[#38BDF8]'
+                                  : 'text-[#0A1E5C]/40 dark:text-white/45'
+                              }`}
+                              aria-label={
+                                onlineCount > 1 && ev.unreadCount === 0
+                                  ? 'Read'
+                                  : 'Delivered'
+                              }
+                            />
+                          )}
+                        </div>
                         <div className="mt-1.5 flex items-center justify-between">
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                             <Users className="h-3 w-3" />
                             {onlineCount} online
                           </span>
-                          {ev.unreadCount > 0 && (
+                          {ev.unreadCount > 0 ? (
                             <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#1A6BFF] dark:bg-[#2B7FFF] px-1.5 text-[10px] font-extrabold text-white">
                               {ev.unreadCount}
                             </span>
-                          )}
+                          ) : lastMsg && !lastMsg.isMe ? (
+                            <CheckCheck
+                              className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]"
+                              aria-label="Read"
+                            />
+                          ) : null}
                         </div>
                       </div>
                     </button>
@@ -336,11 +358,19 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
                               {lastDm?.timestamp || 'Friend'}
                             </span>
                           </div>
-                          <p className="mt-0.5 truncate text-xs text-[#0A1E5C]/70 dark:text-white/70">
-                            {lastDm
-                              ? `${lastDm.isMe ? 'You' : friend.name.split(' ')[0]}: ${lastDm.text}`
-                              : `@${friend.username} · Say hi!`}
-                          </p>
+                          <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <p className="truncate text-xs text-[#0A1E5C]/70 dark:text-white/70">
+                              {lastDm
+                                ? `${lastDm.isMe ? 'You' : friend.name.split(' ')[0]}: ${lastDm.text}`
+                                : `@${friend.username} · Say hi!`}
+                            </p>
+                            {lastDm?.isMe && (
+                              <CheckCheck
+                                className="h-4 w-4 shrink-0 text-[#38BDF8]"
+                                aria-label="Read"
+                              />
+                            )}
+                          </div>
                         </div>
                       </button>
                     );
@@ -495,6 +525,21 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
                           <p className="leading-relaxed whitespace-pre-wrap break-words">
                             {dm.text}
                           </p>
+                          <div
+                            className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
+                              dm.isMe
+                                ? 'text-white/80'
+                                : 'text-[#0A1E5C]/50 dark:text-white/50'
+                            }`}
+                          >
+                            <span>{dm.timestamp}</span>
+                            {dm.isMe && (
+                              <CheckCheck
+                                className="h-3.5 w-3.5 text-[#38BDF8]"
+                                aria-label="Read"
+                              />
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>

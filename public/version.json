@@ -1,6 +1,6 @@
 {
-  "version": "2.5.0",
+  "version": "2.5.1",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Native Android In-App APK Downloader & Installer! Download and update Monte Events right inside the app with live progress — no more uninstalling or opening the browser."
+  "releaseNotes": "Added WhatsApp-style read/delivered double ticks on the Chats list (Events & Friends) and Friend DM bubbles."
 }
