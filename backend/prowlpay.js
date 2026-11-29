@@ -151,11 +151,24 @@ export async function getProwlpayB2cTopupStatus(providerReference) {
   }
 
   const data = json.data || json;
-  const rawStatus = String(
+  const resultCode = data?.result_code ?? data?.ResultCode ?? json.result_code;
+  const resultDesc = String(
+    data?.result_desc || data?.ResultDesc || data?.reason || data?.error_message || ''
+  ).trim();
+  let rawStatus = String(
     data?.status || json.status || data?.payment_status || 'PENDING'
   )
     .trim()
     .toUpperCase();
+  if (
+    rawStatus === 'PENDING' &&
+    resultCode !== undefined &&
+    resultCode !== null &&
+    String(resultCode) !== '0' &&
+    String(resultCode) !== ''
+  ) {
+    rawStatus = String(resultCode) === '1032' ? 'CANCELLED' : 'FAILED';
+  }
   const mpesaReceipt = String(
     data?.mpesa_receipt ||
       data?.mpesa_receipt_number ||
@@ -168,6 +181,7 @@ export async function getProwlpayB2cTopupStatus(providerReference) {
   return {
     status: rawStatus,
     mpesaReceipt: mpesaReceipt || null,
+    reason: resultDesc || null,
     raw: json,
   };
 }
@@ -371,11 +385,24 @@ export async function getProwlpayDirectStkStatus(stkId) {
   }
 
   const data = json.data || json;
-  const rawStatus = String(
+  const resultCode = data?.result_code ?? data?.ResultCode ?? json.result_code;
+  const resultDesc = String(
+    data?.result_desc || data?.ResultDesc || data?.reason || data?.error_message || ''
+  ).trim();
+  let rawStatus = String(
     data?.status || json.status || data?.payment_status || 'PENDING'
   )
     .trim()
     .toUpperCase();
+  if (
+    rawStatus === 'PENDING' &&
+    resultCode !== undefined &&
+    resultCode !== null &&
+    String(resultCode) !== '0' &&
+    String(resultCode) !== ''
+  ) {
+    rawStatus = String(resultCode) === '1032' ? 'CANCELLED' : 'FAILED';
+  }
   const mpesaReceipt = String(
     data?.mpesa_receipt ||
       data?.mpesa_receipt_number ||
@@ -388,6 +415,7 @@ export async function getProwlpayDirectStkStatus(stkId) {
   return {
     status: rawStatus,
     mpesaReceipt: mpesaReceipt || null,
+    reason: resultDesc || null,
     raw: json,
   };
 }

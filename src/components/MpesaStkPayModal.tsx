@@ -381,6 +381,19 @@ export const MpesaStkPayModal: React.FC<MpesaStkPayModalProps> = ({
                     Ref: {reference}
                   </p>
                 )}
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearTimers();
+                      setErrorMsg('You cancelled the M-PESA prompt. You can try again anytime.');
+                      setStage('failed');
+                    }}
+                    className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 px-4 py-2 text-xs font-bold text-[#0A1E5C]/75 dark:text-white/75 hover:bg-[#F0F6FF] dark:hover:bg-[#1A2D5E] transition"
+                  >
+                    Cancel Payment
+                  </button>
+                </div>
               </div>
             )}
 

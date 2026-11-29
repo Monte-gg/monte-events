@@ -1156,7 +1156,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     ) : (
                       <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#0B1A3A] px-3 py-1.5 text-xs font-bold text-[#0A1E5C]/70 dark:text-white/70">
                         <Clock className="h-3.5 w-3.5" />
-                        Awaiting STK Push
+                        Unpaid
                       </span>
                     )}
                     {isHost && (

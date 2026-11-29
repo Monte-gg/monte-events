@@ -1170,6 +1170,19 @@ const UUID_RE =
 const prowlpayPaymentsMemory = new Map();
 const directUnlockMemory = new Map();
 const DIRECT_PAYOUT_TYPES = ['till_direct', 'paybill_direct', 'bank_direct'];
+const FAILED_STK_STATUSES = [
+  'FAILED',
+  'CANCELLED',
+  'CANCELED',
+  'USER_CANCELLED',
+  'REJECTED',
+  'DECLINED',
+  'EXPIRED',
+  'TIMEOUT',
+  'TIMED_OUT',
+  'ABORTED',
+  'REVERSED',
+];
 
 // 0a. POST /api/events/direct-unlock/initiate — KES 40 one-time host unlock STK Push for Direct Till/Paybill/Bank
 app.post('/api/events/direct-unlock/initiate', async (req, res) => {
@@ -1360,7 +1373,7 @@ app.get('/api/events/direct-unlock/status/:reference', async (req, res) => {
             memRec.mpesa_receipt = finalReceipt;
             directUnlockMemory.set(reference, memRec);
           }
-        } else if (['FAILED', 'CANCELLED', 'CANCELED'].includes(remoteStatus)) {
+        } else if (FAILED_STK_STATUSES.includes(remoteStatus)) {
           currentStatus = 'failed';
           if (memRec) {
             memRec.status = 'failed';
@@ -1856,7 +1869,7 @@ app.get('/api/payments/status/:reference', async (req, res) => {
               );
             }
           }
-        } else if (['FAILED', 'CANCELLED', 'CANCELED'].includes(remoteStatus)) {
+        } else if (FAILED_STK_STATUSES.includes(remoteStatus)) {
           currentStatus = 'failed';
           if (memRec) {
             memRec.status = 'failed';
