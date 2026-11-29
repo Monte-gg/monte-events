@@ -183,11 +183,13 @@ export const MagneticButton: React.FC<MagneticButtonProps> = ({
 interface ScrollProgressBarProps {
   percent: number;
   heightClass?: string;
+  barClassName?: string;
 }
 
 export const ScrollProgressBar: React.FC<ScrollProgressBarProps> = ({
   percent,
   heightClass = 'h-2.5',
+  barClassName = 'bg-gradient-to-r from-[#1A6BFF] to-[#2B7FFF]',
 }) => {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
   return (
@@ -198,7 +200,7 @@ export const ScrollProgressBar: React.FC<ScrollProgressBarProps> = ({
         initial={{ width: 0 }}
         animate={{ width: `${clamped}%` }}
         transition={{ duration: 0.45, ease: EASE_SKIPER }}
-        className="h-full rounded-full bg-gradient-to-r from-[#1A6BFF] to-[#2B7FFF]"
+        className={`h-full rounded-full ${barClassName}`}
       />
     </div>
   );

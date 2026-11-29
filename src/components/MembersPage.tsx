@@ -204,11 +204,11 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                   <button
                     type="button"
                     onClick={() => onViewMemberProfile(member)}
-                    className="w-full flex items-start justify-between gap-3 text-left group/profile"
+                    className="w-full flex items-start justify-between gap-2 text-left group/profile"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div
-                        className="h-12 w-12 shrink-0 rounded-2xl overflow-hidden flex items-center justify-center text-white font-extrabold text-sm shadow-sm ring-2 ring-[#1A6BFF]/25 group-hover/profile:ring-[#1A6BFF] transition"
+                        className="h-11 w-11 shrink-0 rounded-2xl overflow-hidden flex items-center justify-center text-white font-extrabold text-sm shadow-sm ring-2 ring-[#1A6BFF]/25 group-hover/profile:ring-[#1A6BFF] transition"
                         style={{ backgroundColor: bgColor }}
                       >
                         {member.avatarUrl ? (
@@ -221,8 +221,8 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                           <span>{member.initials}</span>
                         )}
                       </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <h3 className="truncate text-sm sm:text-base font-extrabold text-[#0A1E5C] dark:text-white group-hover/profile:text-[#1A6BFF] dark:group-hover/profile:text-[#2B7FFF] transition-colors">
                             {member.name}
                           </h3>
@@ -237,8 +237,8 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                         </p>
                       </div>
                     </div>
-                    <span className="shrink-0 rounded-full bg-[#F0F6FF] dark:bg-[#0B1A3A] px-2.5 py-1 text-[10px] font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] opacity-80 group-hover/profile:opacity-100">
-                      View Profile
+                    <span className="shrink-0 rounded-full bg-[#F0F6FF] dark:bg-[#0B1A3A] px-2 py-0.5 text-[10px] font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] opacity-85 group-hover/profile:opacity-100">
+                      Profile
                     </span>
                   </button>
 

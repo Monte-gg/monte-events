@@ -262,9 +262,10 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
     [expenses]
   );
   const remainingBalance = collectedAmount - totalSpent;
+  const isOverBudget = totalSpent > collectedAmount && totalSpent > 0;
   const spentPct =
     collectedAmount > 0
-      ? Math.min(100, Math.round((totalSpent / Math.max(1, collectedAmount)) * 100))
+      ? Math.min(100, Math.round((totalSpent / collectedAmount) * 100))
       : totalSpent > 0
       ? 100
       : 0;
@@ -1230,15 +1231,36 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
 
           {/* Visual Spent vs Collected Progress Bar */}
           <div className="rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] p-5 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="text-[#0A1E5C] dark:text-white">
-                Funds Utilized ({spentPct}% of collected)
+            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span
+                className={
+                  isOverBudget
+                    ? 'text-red-600 dark:text-amber-400'
+                    : 'text-[#0A1E5C] dark:text-white'
+                }
+              >
+                Funds Utilized ({spentPct}% of collected
+                {isOverBudget ? ' · Over Budget' : ''})
               </span>
-              <span className="text-[#1A6BFF] dark:text-[#2B7FFF]">
+              <span
+                className={
+                  isOverBudget
+                    ? 'text-red-600 dark:text-amber-400'
+                    : 'text-[#1A6BFF] dark:text-[#2B7FFF]'
+                }
+              >
                 {formatKES(totalSpent)} / {formatKES(collectedAmount)}
               </span>
             </div>
-            <ScrollProgressBar percent={spentPct} heightClass="h-3" />
+            <ScrollProgressBar
+              percent={spentPct}
+              heightClass="h-3"
+              barClassName={
+                isOverBudget
+                  ? 'bg-gradient-to-r from-amber-500 to-red-500'
+                  : 'bg-gradient-to-r from-[#1A6BFF] to-[#2B7FFF]'
+              }
+            />
           </div>
 
           {/* Transparent Expense Log */}

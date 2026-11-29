@@ -992,11 +992,15 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
                     onClick={() => setFlyerStyle('midnight')}
                     className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-extrabold border transition ${
                       flyerStyle === 'midnight'
-                        ? 'border-[#2563EB] bg-[#081128] text-white ring-2 ring-[#2563EB]/40 shadow-sm'
-                        : 'border-[#D6E6FF] dark:border-[#2563EB]/30 bg-white dark:bg-[#081128]/60 text-[#081128] dark:text-white hover:border-[#2563EB]'
+                        ? 'border-[#2563EB] bg-[#2563EB] text-white ring-2 ring-[#2563EB]/40 shadow-sm'
+                        : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-[#2563EB]'
                     }`}
                   >
-                    <Moon className="h-3.5 w-3.5 text-[#3B82F6]" />
+                    <Moon
+                      className={`h-3.5 w-3.5 ${
+                        flyerStyle === 'midnight' ? 'text-white' : 'text-[#3B82F6] dark:text-blue-300'
+                      }`}
+                    />
                     Midnight Blue
                   </button>
                   <button
@@ -1005,7 +1009,7 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
                     className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-extrabold border transition ${
                       flyerStyle === 'light'
                         ? 'border-[#2563EB] bg-white text-[#081128] ring-2 ring-[#2563EB]/40 shadow-sm'
-                        : 'border-[#D6E6FF] dark:border-[#2563EB]/30 bg-white/70 dark:bg-[#081128]/60 text-[#081128] dark:text-white hover:border-[#2563EB]'
+                        : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-[#2563EB]'
                     }`}
                   >
                     <Sun className="h-3.5 w-3.5 text-amber-500" />

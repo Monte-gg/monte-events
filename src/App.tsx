@@ -810,6 +810,18 @@ function MonteAppContent() {
     eventsRef.current = events;
   }, [events]);
 
+  // Always scroll to top when switching views or opening an Event Room
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      mainEl.scrollTop = 0;
+    }
+  }, [currentPage, activeEventId]);
+
   // Keep Members instant (0ms cache + live guests/hosts + signed-in user fallback)
   useEffect(() => {
     if (isGuestMode) return;

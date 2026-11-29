@@ -1002,7 +1002,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       type="text"
                       value={mainGuestName}
                       onChange={(e) => setMainGuestName(e.target.value)}
-                      placeholder="Name (e.g. DJ Joe Mfalme / Dr. Wanjiru)"
+                      placeholder="Name (e.g. DJ Joe Mfalme)"
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                     />
                     <input
@@ -1326,7 +1326,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                     type="text"
                     value={expTitle}
                     onChange={(e) => setExpTitle(e.target.value)}
-                    placeholder="Expense item (e.g. Catering)"
+                    placeholder="Item (e.g. Venue)"
                     className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                   />
                   <select
