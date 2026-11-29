@@ -20,8 +20,8 @@ import { motion, useMotionValue, useReducedMotion, useSpring } from 'motion/reac
 import { MonteLogo } from './MonteLogo';
 import { ThemeToggle } from './ThemeToggle';
 import { EASE_SKIPER, MagneticButton, SPRING_SNAPPY } from './MotionPrimitives';
-import { signInWithEmail, signUpWithEmail } from '../lib/monteService';
-import { requestPasswordResetOnApi, sendWelcomeEmailOnApi } from '../lib/api';
+import { signInWithEmail } from '../lib/monteService';
+import { requestPasswordResetOnApi, signUpViaBrevoOnApi } from '../lib/api';
 import { supabase } from '../lib/supabaseClient.js';
 
 interface AuthPageProps {
@@ -150,31 +150,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           setAuthError('Please enter your full name.');
           return;
         }
-        const { data, error } = await signUpWithEmail({
+        const apiRes = await signUpViaBrevoOnApi({
           name: name.trim(),
           email: email.trim(),
           password,
           phone: phone.trim(),
         });
-        if (error) {
-          setAuthError(error.message);
+        if (!apiRes.ok) {
+          setAuthError(apiRes.error || 'Could not create account. Please try again.');
           return;
         }
-        // Fire non-blocking welcome email via Brevo
-        void sendWelcomeEmailOnApi(email.trim(), name.trim());
-        if (data.session && data.user) {
-          onLogin({
-            userId: data.user.id,
-            name: name.trim(),
-            email: data.user.email || email.trim(),
-            phone: phone.trim() || undefined,
-          });
-        } else {
-          setAuthNotice(
-            'Account created! Please check your email to confirm your account, then log in.'
-          );
-          setMode('login');
-        }
+        setAuthNotice(
+          'Account created! Check your inbox for your Monte Events confirmation email (sent via Brevo), tap Confirm, then log in.'
+        );
+        onShowToast?.('Confirmation email sent to your inbox!', 'success');
+        setMode('login');
       } else {
         const { data, error } = await signInWithEmail(email.trim(), password);
         if (error) {

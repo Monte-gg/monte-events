@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
   CalendarRange,
   Compass,
   Home,
@@ -23,6 +24,7 @@ interface AppShellProps {
   currentPage: AppPage;
   onNavigate: (page: AppPage) => void;
   totalUnreadChats: number;
+  unreadNotificationsCount?: number;
   user: UserProfile;
   isGuestMode?: boolean;
   isRefreshing?: boolean;
@@ -38,6 +40,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   currentPage,
   onNavigate,
   totalUnreadChats,
+  unreadNotificationsCount = 0,
   user,
   isGuestMode = false,
   isRefreshing = false,
@@ -110,6 +113,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'create', label: 'Create', icon: PlusCircle },
     { id: 'rooms', label: 'My Rooms', icon: CalendarRange },
     { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationsCount },
     { id: 'members', label: 'Members', icon: Users },
     { id: 'media', label: 'Media', icon: Images },
     { id: 'profile', label: 'Profile', icon: User },
@@ -338,6 +342,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                       label: 'Chats',
                       icon: MessageCircle,
                       badge: totalUnreadChats,
+                    },
+                    {
+                      id: 'notifications' as AppPage,
+                      label: 'Notifications',
+                      icon: Bell,
+                      badge: unreadNotificationsCount,
                     },
                     { id: 'members' as AppPage, label: 'Members', icon: Users },
                     { id: 'media' as AppPage, label: 'Media Vault', icon: Images },

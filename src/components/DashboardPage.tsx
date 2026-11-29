@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   BadgeCheck,
-  Bell,
   Calendar,
   CalendarRange,
   CheckCircle2,
@@ -15,7 +14,6 @@ import {
   Users,
   Wallet,
   ArrowUpRight,
-  Check,
   Film,
   X,
 } from 'lucide-react';
@@ -85,9 +83,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onSelectMedia,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [showNotifs, setShowNotifs] = useState(false);
-
-  const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const stats = useMemo(() => {
     const upcomingEvents = events.length;
@@ -220,91 +215,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            )}
-          </div>
-
-          {/* Notification Bell */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowNotifs((s) => !s)}
-              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] text-[#0A1E5C] dark:text-white hover:border-[#1A6BFF] transition"
-              aria-label="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-              {unreadNotifs > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#1A6BFF] text-[10px] font-extrabold text-white ring-2 ring-white dark:ring-[#0A1430]">
-                  {unreadNotifs}
-                </span>
-              )}
-            </button>
-
-            {showNotifs && (
-              <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] shadow-2xl z-50 overflow-hidden animate-slide-up">
-                <div className="flex items-center justify-between border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 px-4 py-3">
-                  <span className="text-sm font-bold text-[#0A1E5C] dark:text-white">
-                    Notifications
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onMarkNotificationsRead();
-                      setShowNotifs(false);
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#1A6BFF] dark:text-[#2B7FFF] hover:underline"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    Mark all read
-                  </button>
-                </div>
-                {notifPermission !== 'granted' && notifPermission !== 'unsupported' && onEnableNotifications && (
-                  <div className="px-4 py-2.5 bg-[#F0F6FF] dark:bg-[#0B1A3A] border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-[#0A1E5C] dark:text-white">
-                      Get phone &amp; browser alerts
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void onEnableNotifications()}
-                      className="rounded-lg bg-[#1A6BFF] hover:bg-[#2B7FFF] px-2.5 py-1 text-[10px] font-extrabold text-white transition"
-                    >
-                      Enable
-                    </button>
-                  </div>
-                )}
-                <div className="max-h-72 overflow-y-auto divide-y divide-[#D6E6FF]/60 dark:divide-[#2B7FFF]/15">
-                  {notifications.length === 0 ? (
-                    <div className="px-4 py-6 text-center text-xs text-[#0A1E5C]/60 dark:text-white/60">
-                      You’re all caught up — no notifications yet.
-                    </div>
-                  ) : (
-                    notifications.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => {
-                          setShowNotifs(false);
-                          if (n.eventId) onOpenEvent(n.eventId);
-                        }}
-                        className={`w-full text-left px-4 py-3 hover:bg-[#F0F6FF] dark:hover:bg-[#1A2D5E] transition ${
-                          !n.read ? 'bg-[#F0F6FF]/70 dark:bg-[#1A2D5E]/50' : ''
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[#0A1E5C] dark:text-white">
-                            {n.title}
-                          </span>
-                          <span className="text-[11px] text-[#0A1E5C]/50 dark:text-white/50">
-                            {n.time}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs text-[#0A1E5C]/70 dark:text-white/70 line-clamp-2">
-                          {n.body}
-                        </p>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
             )}
           </div>
 

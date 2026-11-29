@@ -271,6 +271,7 @@ export type AppPage =
   | 'chats'
   | 'members'
   | 'media'
+  | 'notifications'
   | 'profile';
 
 export type EventRoomTab = 'guests' | 'budget' | 'media' | 'chat';

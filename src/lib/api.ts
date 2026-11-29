@@ -1008,6 +1008,38 @@ export async function sendWelcomeEmailOnApi(
   }
 }
 
+export async function signUpViaBrevoOnApi(payload: {
+  name: string;
+  email: string;
+  password: string;
+  phone?: string;
+}): Promise<{ ok: boolean; userId?: string | null; error?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      userId?: string | null;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error || `Could not create account (${res.status}).`,
+      };
+    }
+    return { ok: true, userId: data.userId || null };
+  } catch {
+    return {
+      ok: false,
+      error: 'Unable to reach server. Please try again in a moment.',
+    };
+  }
+}
+
 export async function requestPasswordResetOnApi(
   email: string
 ): Promise<{ ok: boolean; error?: string }> {

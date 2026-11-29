@@ -32,13 +32,13 @@ function renderMonteEmail({
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #d6e6ff;box-shadow:0 12px 30px rgba(15,23,42,0.08);">
             <tr>
               <td align="center" style="background-color:#0f172a;padding:28px 24px;">
-                <img
-                  src="https://monte-gg.github.io/monte-events/monte-icon.png"
-                  alt="Monte Events"
-                  width="56"
-                  height="56"
-                  style="display:block;width:56px;height:56px;border-radius:50%;border:2px solid #ffffff;margin:0 auto 10px auto;"
-                />
+                <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 12px auto;">
+                  <tr>
+                    <td align="center" valign="middle" width="56" height="56" style="width:56px;height:56px;border-radius:50%;background-color:#1A6BFF;border:2px solid #93c5fd;color:#ffffff;font-size:28px;font-weight:900;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;line-height:56px;text-align:center;">
+                      M
+                    </td>
+                  </tr>
+                </table>
                 <div style="color:#ffffff;font-size:20px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;">
                   MONTE EVENTS
                 </div>
@@ -124,6 +124,26 @@ export async function sendEmail({ to, toName, subject, html }) {
     console.error('[monte-mailer] Failed to send email via Brevo:', err);
     return { sent: false, error: err?.message || 'Network error' };
   }
+}
+
+export async function sendConfirmEmailViaBrevo({ email, name, confirmUrl }) {
+  const safeName = name ? escapeHtml(name.split(' ')[0]) : 'there';
+  const subject = 'Confirm your Monte Events email address';
+  const html = renderMonteEmail({
+    subject,
+    heading: `Confirm your email, ${safeName}!`,
+    bodyHtml: `
+      <p style="margin:0 0 12px 0;">
+        Welcome to <strong>Monte Events</strong>! Tap the button below to confirm your email address and activate your account.
+      </p>
+      <p style="margin:0;color:#64748b;font-size:13px;">
+        If you didn't create a Monte Events account, you can safely ignore this email.
+      </p>
+    `,
+    ctaLabel: 'Confirm Email Address',
+    ctaUrl: confirmUrl,
+  });
+  return sendEmail({ to: email, toName: name || email, subject, html });
 }
 
 export async function sendWelcomeEmail({ email, name, frontendUrl }) {

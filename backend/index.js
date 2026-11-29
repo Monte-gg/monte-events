@@ -4,6 +4,7 @@ import cors from 'cors';
 import { supabase, isSupabaseConfigured } from './supabase.js';
 import {
   sendAccountDeletedEmail,
+  sendConfirmEmailViaBrevo,
   sendHostWithdrawalAlertEmail,
   sendPasswordResetEmail,
   sendPaymentConfirmedToGuestEmail,
@@ -1089,6 +1090,67 @@ app.post('/api/emails/welcome', async (req, res) => {
   } catch (err) {
     console.error('POST /api/emails/welcome failed:', err);
     res.json({ ok: true, sent: false });
+  }
+});
+
+// 1b. POST /api/auth/signup — Create account & send Confirmation Email via Brevo (never via Supabase default mailer)
+app.post('/api/auth/signup', async (req, res) => {
+  if (!requireSupabase(res)) return;
+  try {
+    const { name = '', email = '', password = '', phone = '' } = req.body || {};
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanName = String(name).trim();
+    const cleanPhone = String(phone).trim();
+    if (!cleanEmail || !cleanEmail.includes('@') || !password || String(password).length < 6) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Valid email and password (at least 6 characters) are required.',
+      });
+    }
+
+    const { data, error } = await supabase.auth.admin.generateLink({
+      type: 'signup',
+      email: cleanEmail,
+      password: String(password),
+      options: {
+        data: {
+          full_name: cleanName || cleanEmail.split('@')[0],
+          phone: cleanPhone,
+        },
+        redirectTo: `${FRONTEND_URL}/?verified=true`,
+      },
+    });
+
+    if (error) {
+      return res.status(400).json({
+        ok: false,
+        error: error.message || 'Could not create account.',
+      });
+    }
+
+    const confirmUrl = data?.properties?.action_link;
+    if (confirmUrl) {
+      const mailRes = await sendConfirmEmailViaBrevo({
+        email: cleanEmail,
+        name: cleanName,
+        confirmUrl,
+      });
+      if (!mailRes.sent) {
+        console.warn('[auth/signup] Brevo confirm email warning:', mailRes.error);
+      }
+    }
+
+    return res.status(201).json({
+      ok: true,
+      userId: data?.user?.id || null,
+      emailSent: Boolean(confirmUrl),
+    });
+  } catch (err) {
+    console.error('POST /api/auth/signup failed:', err);
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'Failed to create account.',
+    });
   }
 });
 

@@ -94,6 +94,7 @@ import { MemberProfileModal } from './components/MemberProfileModal';
 import { CompleteProfileModal } from './components/CompleteProfileModal';
 import { EventFlyerModal } from './components/EventFlyerModal';
 import { MediaVaultPage } from './components/MediaVaultPage';
+import { NotificationsPage } from './components/NotificationsPage';
 import { ProfilePage } from './components/ProfilePage';
 import { MediaLightbox } from './components/MediaLightbox';
 import { ToastContainer, ToastData } from './components/Toast';
@@ -322,6 +323,15 @@ function MonteAppContent() {
         (parts[0]?.[0] || 'M') + (parts[1]?.[0] || parts[0]?.[1] || 'E')
       ).toUpperCase();
 
+      const metaCover = typeof meta.cover_url === 'string' ? meta.cover_url : undefined;
+      const metaWhatsapp =
+        typeof meta.whatsapp_number === 'string' ? meta.whatsapp_number : undefined;
+      const metaBirthday =
+        typeof meta.birthday === 'string' && meta.birthday ? meta.birthday : undefined;
+      const metaPreferred = Array.isArray(meta.preferred_types)
+        ? (meta.preferred_types as UserProfile['preferredTypes'])
+        : undefined;
+
       setUser((prev) => ({
         ...prev,
         name: googleName,
@@ -332,9 +342,15 @@ function MonteAppContent() {
         email: sessionUser.email || prev.email,
         phone: (meta.phone as string) || prev.phone,
         mpesaNumber: (meta.mpesa_number as string) || (meta.phone as string) || prev.mpesaNumber,
+        whatsappNumber:
+          metaWhatsapp !== undefined ? metaWhatsapp : prev.whatsappNumber,
         location: (meta.location as string) || prev.location,
         bio: (meta.bio as string) || prev.bio,
+        birthday: metaBirthday || prev.birthday,
         avatarUrl: googleAvatar || prev.avatarUrl,
+        coverUrl: metaCover !== undefined ? metaCover : prev.coverUrl,
+        preferredTypes:
+          metaPreferred && metaPreferred.length > 0 ? metaPreferred : prev.preferredTypes,
         initials,
         verified: metaVerified || prev.verified,
         profileCompleted: metaVerified || prev.profileCompleted,
@@ -351,10 +367,27 @@ function MonteAppContent() {
 
       const dbProfile = await fetchProfileFromSupabase(uid);
       if (mounted && dbProfile) {
+        // Cloud user_metadata is always the freshest cross-device source of truth (APK <-> Web)
         setUser((prev) => ({
           ...prev,
           ...dbProfile,
-          avatarUrl: dbProfile.avatarUrl || googleAvatar || prev.avatarUrl,
+          name: (meta.full_name as string) || dbProfile.name || prev.name,
+          username: (meta.username as string) || dbProfile.username || prev.username,
+          phone: (meta.phone as string) || dbProfile.phone || prev.phone,
+          mpesaNumber:
+            (meta.mpesa_number as string) || dbProfile.mpesaNumber || prev.mpesaNumber,
+          whatsappNumber:
+            metaWhatsapp !== undefined ? metaWhatsapp : prev.whatsappNumber,
+          location: (meta.location as string) || dbProfile.location || prev.location,
+          bio: (meta.bio as string) || dbProfile.bio || prev.bio,
+          birthday: metaBirthday || dbProfile.birthday || prev.birthday,
+          avatarUrl:
+            (meta.avatar_url as string) || dbProfile.avatarUrl || googleAvatar || prev.avatarUrl,
+          coverUrl: metaCover !== undefined ? metaCover : prev.coverUrl,
+          preferredTypes:
+            metaPreferred && metaPreferred.length > 0
+              ? metaPreferred
+              : dbProfile.preferredTypes || prev.preferredTypes,
           verified: metaVerified || prev.verified,
           profileCompleted: metaVerified || prev.profileCompleted,
         }));
@@ -2357,6 +2390,8 @@ function MonteAppContent() {
         mpesa_number: updated.mpesaNumber,
         location: updated.location,
         bio: updated.bio,
+        birthday: updated.birthday,
+        preferred_types: updated.preferredTypes,
         avatar_url: updated.avatarUrl,
         cover_url: updated.coverUrl || '',
         whatsapp_number: updated.whatsappNumber || '',
@@ -2467,6 +2502,7 @@ function MonteAppContent() {
           currentPage={currentPage}
           onNavigate={handleNavigate}
           totalUnreadChats={totalUnreadChats}
+          unreadNotificationsCount={notifications.filter((n) => !n.read).length}
           user={user}
           isGuestMode={isGuestMode}
           isRefreshing={isRefreshing}
@@ -2483,6 +2519,7 @@ function MonteAppContent() {
               chats: 'Chats',
               members: 'Members',
               media: 'Media',
+              notifications: 'Notifications',
               profile: 'Profile',
             };
             return labels[prev] || 'Home';
@@ -2695,6 +2732,16 @@ function MonteAppContent() {
               onDeleteMedia={handleDeleteMedia}
               onSelectMedia={handleSelectMedia}
               onShowToast={showToast}
+            />
+          )}
+
+          {currentPage === 'notifications' && (
+            <NotificationsPage
+              notifications={notifications}
+              notifPermission={notifPermission}
+              onEnableNotifications={handleEnableNotifications}
+              onMarkNotificationsRead={handleMarkNotificationsRead}
+              onOpenEvent={handleOpenEvent}
             />
           )}
 
