@@ -1,6 +1,8 @@
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.4.1';
 export const ANDROID_APK_URL =
   'https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk';
+const VERSION_MANIFEST_URL =
+  'https://monte-gg.github.io/monte-events/version.json';
 
 export interface AppUpdateInfo {
   currentVersion: string;
@@ -43,9 +45,43 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
     checkedAt: nowLabel,
   };
 
+  // 1. Primary: Rate-limit-free static version.json on GitHub Pages CDN (never returns HTTP 403)
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 8000);
+    const timer = window.setTimeout(() => controller.abort(), 7000);
+    const res = await fetch(`${VERSION_MANIFEST_URL}?t=${Date.now()}`, {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    window.clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as {
+        version?: string;
+        downloadUrl?: string;
+        releaseUrl?: string;
+        releaseNotes?: string;
+        fileSizeLabel?: string;
+      };
+      const latestTag = String(data.version || APP_VERSION).replace(/^v/i, '').trim();
+      return {
+        currentVersion: APP_VERSION,
+        latestVersion: latestTag,
+        hasUpdate: isNewerVersion(latestTag, APP_VERSION),
+        releaseUrl: data.releaseUrl || fallback.releaseUrl,
+        downloadUrl: data.downloadUrl || ANDROID_APK_URL,
+        releaseNotes: String(data.releaseNotes || '').slice(0, 320),
+        fileSizeLabel: data.fileSizeLabel,
+        checkedAt: nowLabel,
+      };
+    }
+  } catch {
+    // Fall through to GitHub Releases API backup
+  }
+
+  // 2. Fallback: GitHub Releases API
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 7000);
     const res = await fetch(
       `https://api.github.com/repos/Monte-gg/monte-events/releases/latest?t=${Date.now()}`,
       {
