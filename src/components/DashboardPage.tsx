@@ -3,7 +3,9 @@ import {
   BadgeCheck,
   Bell,
   Calendar,
+  CalendarRange,
   CheckCircle2,
+  Images,
   MapPin,
   MessageCircle,
   Play,
@@ -15,6 +17,7 @@ import {
   ArrowUpRight,
   Check,
   Film,
+  X,
 } from 'lucide-react';
 import {
   AppPage,
@@ -113,9 +116,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       (e) =>
         e.name.toLowerCase().includes(q) ||
         e.location.toLowerCase().includes(q) ||
-        e.type.toLowerCase().includes(q)
+        e.type.toLowerCase().includes(q) ||
+        (e.customType || '').toLowerCase().includes(q) ||
+        (e.description || '').toLowerCase().includes(q) ||
+        (e.createdBy || '').toLowerCase().includes(q) ||
+        e.guests.some((g) => g.name.toLowerCase().includes(q))
     );
   }, [events, searchQuery]);
+
+  const filteredMedia = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return media;
+    return media.filter(
+      (m) =>
+        m.title.toLowerCase().includes(q) ||
+        m.eventName.toLowerCase().includes(q) ||
+        m.uploadedBy.toLowerCase().includes(q)
+    );
+  }, [media, searchQuery]);
+
+  const hasActiveSearch = searchQuery.trim().length > 0;
 
   const firstName = user.name.split(' ')[0] || 'Friend';
 
@@ -181,16 +201,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-          {/* Search */}
-          <div className="relative flex-1 sm:w-60">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
+          {/* Working Global Dashboard Search */}
+          <div className="relative flex-1 sm:w-64">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1A6BFF] dark:text-[#2B7FFF]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search events, trips..."
-              className="w-full rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-10 pr-4 py-2 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/45 dark:placeholder:text-white/45 focus:border-[#1A6BFF] focus:outline-none focus:ring-2 focus:ring-[#1A6BFF]/20"
+              placeholder="Search rooms, venues, guests, media..."
+              className="w-full rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-10 pr-9 py-2 text-sm text-[#0A1E5C] dark:text-white placeholder:text-[#0A1E5C]/45 dark:placeholder:text-white/45 focus:border-[#1A6BFF] focus:outline-none focus:ring-2 focus:ring-[#1A6BFF]/20"
             />
+            {hasActiveSearch && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#0A1E5C]/50 dark:text-white/50 hover:text-[#1A6BFF]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           {/* Notification Bell */}
@@ -301,6 +331,109 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
           </button>
         </div>
+      </div>
+
+      {/* Instant Search Results Panel when typing in Dashboard Search */}
+      {hasActiveSearch && (
+        <div className="rounded-3xl border border-[#1A6BFF]/35 bg-white dark:bg-[#13224A] p-4 sm:p-5 shadow-md space-y-3 animate-slide-up">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#1A6BFF] dark:text-[#2B7FFF]">
+              Search Results for “{searchQuery.trim()}” ({filteredEvents.length} room
+              {filteredEvents.length === 1 ? '' : 's'}, {filteredMedia.length} media)
+            </p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="text-xs font-bold text-[#0A1E5C]/65 dark:text-white/65 hover:text-[#1A6BFF]"
+            >
+              Clear
+            </button>
+          </div>
+          {filteredEvents.length === 0 && filteredMedia.length === 0 ? (
+            <p className="text-xs text-[#0A1E5C]/65 dark:text-white/65 py-2">
+              No rooms, venues, guests, or media matched “{searchQuery.trim()}”.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {filteredEvents.slice(0, 5).map((ev) => (
+                <div
+                  key={`sr-${ev.id}`}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-[#F0F6FF]/70 dark:bg-[#0B1A3A] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-[#0A1E5C] dark:text-white">
+                      {ev.name}
+                    </p>
+                    <p className="truncate text-[11px] text-[#0A1E5C]/65 dark:text-white/65">
+                      {ev.location} · {formatDateShort(ev.date)} · {formatKES(ev.costPerPerson)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenEvent(ev.id, 'guests')}
+                    className="shrink-0 rounded-xl bg-[#1A6BFF] hover:bg-[#2B7FFF] px-3 py-1.5 text-xs font-extrabold text-white"
+                  >
+                    Open
+                  </button>
+                </div>
+              ))}
+              {filteredMedia.slice(0, 3).map((m) => (
+                <button
+                  key={`sm-${m.id}`}
+                  type="button"
+                  onClick={() => onSelectMedia(m)}
+                  className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-[#F0F6FF]/50 dark:bg-[#0B1A3A]/70 px-3.5 py-2 text-left hover:border-[#1A6BFF]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={m.thumbnail}
+                      alt={m.title}
+                      className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-extrabold text-[#0A1E5C] dark:text-white">
+                        {m.title}
+                      </p>
+                      <p className="truncate text-[11px] text-[#0A1E5C]/60 dark:text-white/60">
+                        Media · {m.eventName}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-bold text-[#1A6BFF] dark:text-[#2B7FFF]">
+                    View
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Mobile Quick Actions Grid — Proper Feature Placement on APK */}
+      <div className="grid grid-cols-4 gap-2 md:hidden">
+        {[
+          { label: 'Create', icon: Plus, page: 'create' as AppPage, primary: true },
+          { label: 'Rooms', icon: CalendarRange, page: 'rooms' as AppPage, primary: false },
+          { label: 'Members', icon: Users, page: 'members' as AppPage, primary: false },
+          { label: 'Media', icon: Images, page: 'media' as AppPage, primary: false },
+        ].map((act) => {
+          const Icon = act.icon;
+          return (
+            <button
+              key={act.label}
+              type="button"
+              onClick={() => onNavigate(act.page)}
+              className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-2.5 px-1 text-[11px] font-extrabold transition active:scale-95 ${
+                act.primary
+                  ? 'border-[#1A6BFF] bg-[#1A6BFF] text-white shadow-sm'
+                  : 'border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
+              }`}
+            >
+              <Icon className={`h-4 w-4 ${act.primary ? 'text-white' : 'text-[#1A6BFF] dark:text-[#2B7FFF]'}`} />
+              <span>{act.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* App Update Card (appears automatically on Web & Android when a newer version is live) */}
@@ -636,10 +769,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </button>
         </div>
 
-        {media.length === 0 ? (
+        {filteredMedia.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] p-8 text-center">
             <p className="text-sm font-bold text-[#0A1E5C] dark:text-white">
-              Your Media Vault is empty
+              {media.length === 0
+                ? 'Your Media Vault is empty'
+                : `No media matches “${searchQuery}”`}
             </p>
             <p className="mt-1 text-xs text-[#0A1E5C]/65 dark:text-white/65">
               Photos and videos uploaded in your event rooms will appear here.
@@ -647,7 +782,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         ) : (
         <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0 sm:grid sm:grid-cols-3 lg:grid-cols-6 sm:overflow-visible">
-          {media.slice(0, 6).map((item) => (
+          {filteredMedia.slice(0, 6).map((item) => (
             <motion.button
               key={item.id}
               type="button"

@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
+  Trash2,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { MediaItem } from '../types';
@@ -23,6 +24,7 @@ interface MediaLightboxProps {
   items: MediaItem[];
   currentIndex: number;
   onChangeIndex: (nextIndex: number) => void;
+  onDeleteMedia?: (mediaId: string) => void;
   onClose: () => void;
 }
 
@@ -30,6 +32,7 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
   items,
   currentIndex,
   onChangeIndex,
+  onDeleteMedia,
   onClose,
 }) => {
   const [playing, setPlaying] = useState(false);
@@ -225,6 +228,16 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                {onDeleteMedia && item && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteMedia(item.id)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 hover:bg-red-600 hover:text-white px-3.5 py-1.5 text-xs font-extrabold text-red-600 dark:text-red-400 transition active:scale-95"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={downloading}

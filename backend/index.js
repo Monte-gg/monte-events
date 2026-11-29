@@ -1052,6 +1052,25 @@ app.post('/api/media', async (req, res) => {
   }
 });
 
+// DELETE /api/media/:id — delete a Media Vault photo or video
+app.delete('/api/media/:id', async (req, res) => {
+  if (!requireSupabase(res)) return;
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return res.status(400).json({ error: 'Media id is required' });
+    }
+    await Promise.allSettled([
+      supabase.from('media').delete().eq('id', id),
+      supabase.from('event_media').delete().eq('id', id),
+    ]);
+    res.json({ ok: true, deletedId: id });
+  } catch (err) {
+    console.error('DELETE /api/media/:id failed:', err);
+    res.status(500).json({ error: err.message || 'Failed to delete media' });
+  }
+});
+
 // 1. POST /api/emails/welcome — send branded welcome email via Brevo
 app.post('/api/emails/welcome', async (req, res) => {
   try {

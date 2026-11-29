@@ -49,9 +49,13 @@ export type NotificationChannelId =
   | 'monte-payments'
   | 'monte-chats'
   | 'monte-friends'
+  | 'monte-rooms'
+  | 'monte-media'
+  | 'monte-updates'
   | 'monte-general';
 
 let channelsInitialized = false;
+let notifSeq = 1;
 
 async function ensureAndroidChannels(): Promise<void> {
   if (!isNativeApp() || channelsInitialized) return;
@@ -85,12 +89,40 @@ async function ensureAndroidChannels(): Promise<void> {
       lights: true,
     });
     await LocalNotifications.createChannel({
-      id: 'monte-general',
-      name: 'Monte Events Alerts',
-      description: 'App updates, new event rooms, and reminders',
-      importance: 4,
+      id: 'monte-rooms',
+      name: 'Event Rooms & Guests',
+      description: 'New event rooms created, guest joins, and room updates',
+      importance: 5,
       visibility: 1,
       vibration: true,
+      lights: true,
+    });
+    await LocalNotifications.createChannel({
+      id: 'monte-media',
+      name: 'Posted Media & Photos',
+      description: 'New photos and videos uploaded to your event rooms',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+    });
+    await LocalNotifications.createChannel({
+      id: 'monte-updates',
+      name: 'App Updates',
+      description: 'New Monte Events APK version notifications',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+    });
+    await LocalNotifications.createChannel({
+      id: 'monte-general',
+      name: 'Monte Events Alerts',
+      description: 'General alerts and reminders',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      lights: true,
     });
   } catch {
     // Non-fatal on older Android versions or web
@@ -110,14 +142,16 @@ export async function sendDeviceNotification(payload: {
       }
       if (perm.display !== 'granted') return;
       await ensureAndroidChannels();
+      notifSeq = (notifSeq + 1) % 10000;
+      const uniqueId = Math.floor((Date.now() % 200000000) + notifSeq);
       await LocalNotifications.schedule({
         notifications: [
           {
-            id: Math.floor(Date.now() % 2147483000),
+            id: uniqueId,
             title: payload.title,
             body: payload.body,
             channelId: payload.channelId || 'monte-general',
-            schedule: { at: new Date(Date.now() + 200) },
+            schedule: { at: new Date(Date.now() + 150) },
           },
         ],
       });

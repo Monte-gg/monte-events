@@ -103,6 +103,7 @@ interface EventRoomPageProps {
     }
   ) => void;
   onUploadMedia: (eventId: string, items: MediaItem[]) => void;
+  onDeleteMedia?: (mediaId: string) => void;
   onSendMessage: (
     eventId: string,
     text: string,
@@ -141,6 +142,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   onDeleteExpense,
   onUpdateRoom,
   onUploadMedia,
+  onDeleteMedia,
   onSendMessage,
   onToggleReaction,
   onTogglePin,
@@ -1549,8 +1551,30 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     alt={item.title}
                     className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#0A1430]/85 via-transparent to-transparent" />
-                  {item.type === 'video' && (
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0A1430]/85 via-transparent to-transparent" />
+                    {onDeleteMedia && (isHost || item.uploadedBy === user.name) && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        title="Delete media"
+                        aria-label={`Delete ${item.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteMedia(item.id);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onDeleteMedia(item.id);
+                          }
+                        }}
+                        className="absolute top-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-red-600/85 hover:bg-red-600 text-white shadow backdrop-blur-sm transition"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                    {item.type === 'video' && (
                     <div className="absolute inset-0 flex items-center justify-center">
                       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1A6BFF]/90 text-white shadow-lg ring-4 ring-white/30">
                         <Play className="h-5 w-5 fill-white ml-0.5" />

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CalendarRange,
@@ -6,12 +6,14 @@ import {
   Home,
   Images,
   LogIn,
+  Menu,
   MessageCircle,
   Plus,
   PlusCircle,
   RefreshCw,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import { AppPage, UserProfile } from '../types';
 import { MonteLogo } from './MonteLogo';
@@ -48,6 +50,29 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [visualHeight, setVisualHeight] = useState<number | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        mobileMenuRef.current &&
+        !mobileMenuRef.current.contains(e.target as Node)
+      ) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -249,14 +274,14 @@ export const AppShell: React.FC<AppShellProps> = ({
           currentPage === 'chats' ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'
         }`}
       >
-        {/* Slim Sticky Mobile Top Header (< 768px) with iOS/Android safe-area-inset-top */}
-        <header className="md:hidden sticky top-0 z-30 shrink-0 flex items-center justify-between gap-2 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white/95 dark:bg-[#0B1A3A]/95 backdrop-blur-md px-3.5 py-2.5 pt-[calc(0.625rem+env(safe-area-inset-top))]">
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Slim Sticky Mobile Top Header (< 768px) — Clean Dropdown Menu + Theme Toggle + Profile */}
+        <header className="md:hidden sticky top-0 z-30 shrink-0 flex items-center justify-between gap-2 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white/95 dark:bg-[#0B1A3A]/95 backdrop-blur-md px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {canGoBack && onGoBack && (
               <button
                 type="button"
                 onClick={onGoBack}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white transition active:scale-90"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white transition active:scale-90"
                 aria-label={previousLabel ? `Back to ${previousLabel}` : 'Go back'}
                 title={previousLabel ? `Back to ${previousLabel}` : 'Go back'}
               >
@@ -265,54 +290,117 @@ export const AppShell: React.FC<AppShellProps> = ({
             )}
             <button
               type="button"
-              onClick={() => onNavigate('dashboard')}
-              className="flex items-center min-w-0"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('dashboard');
+              }}
+              className="flex items-center min-w-0 shrink"
             >
               <MonteLogo size="xs" layout="horizontal" />
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onRefresh && (
+          <div className="flex items-center gap-1.5 shrink-0" ref={mobileMenuRef}>
+            {/* Header Dropdown Menu Button */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => void onRefresh()}
-                disabled={isRefreshing}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#1A6BFF] dark:text-[#2B7FFF] transition active:scale-95 disabled:opacity-70"
-                aria-label="Refresh app and check updates"
-                title="Refresh & Check Updates"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                className={`relative flex h-9 w-9 items-center justify-center rounded-full border transition active:scale-95 ${
+                  mobileMenuOpen
+                    ? 'border-[#1A6BFF] bg-[#1A6BFF] text-white'
+                    : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
+                }`}
+                aria-label="Open menu"
+                aria-expanded={mobileMenuOpen}
+                title="Menu"
               >
-                <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                {mobileMenuOpen ? (
+                  <X className="h-4 w-4" />
+                ) : (
+                  <Menu className="h-4 w-4" />
+                )}
+                {!mobileMenuOpen && totalUnreadChats > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1A6BFF] px-1 text-[9px] font-extrabold text-white ring-2 ring-white dark:ring-[#0B1A3A]">
+                    {totalUnreadChats}
+                  </span>
+                )}
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={() => onNavigate('members')}
-              className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
-                currentPage === 'members'
-                  ? 'border-[#1A6BFF] bg-[#1A6BFF] text-white'
-                  : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
-              }`}
-              aria-label="Open Members"
-              title="Members"
-            >
-              <Users className="h-4 w-4" />
-            </button>
+              {mobileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] shadow-2xl z-50 overflow-hidden animate-slide-up p-1.5 space-y-0.5">
+                  {[
+                    { id: 'dashboard' as AppPage, label: 'Home', icon: Home },
+                    { id: 'rooms' as AppPage, label: 'My Rooms', icon: CalendarRange },
+                    { id: 'create' as AppPage, label: 'Create Event', icon: PlusCircle },
+                    {
+                      id: 'chats' as AppPage,
+                      label: 'Chats',
+                      icon: MessageCircle,
+                      badge: totalUnreadChats,
+                    },
+                    { id: 'members' as AppPage, label: 'Members', icon: Users },
+                    { id: 'media' as AppPage, label: 'Media Vault', icon: Images },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    const active = isNavActive(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onNavigate(item.id);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-extrabold transition ${
+                          active
+                            ? 'bg-[#1A6BFF] text-white'
+                            : 'text-[#0A1E5C] dark:text-white hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.badge && item.badge > 0 ? (
+                          <span
+                            className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${
+                              active
+                                ? 'bg-white text-[#1A6BFF]'
+                                : 'bg-[#1A6BFF] text-white'
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
 
-            <button
-              type="button"
-              onClick={() => onNavigate('media')}
-              className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
-                currentPage === 'media'
-                  ? 'border-[#1A6BFF] bg-[#1A6BFF] text-white'
-                  : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] text-[#0A1E5C] dark:text-white'
-              }`}
-              aria-label="Open Media Vault"
-              title="Media Vault"
-            >
-              <Images className="h-4 w-4" />
-            </button>
+                  {onRefresh && (
+                    <>
+                      <div className="my-1 border-t border-[#D6E6FF] dark:border-[#2B7FFF]/20" />
+                      <button
+                        type="button"
+                        disabled={isRefreshing}
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          void onRefresh();
+                        }}
+                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] hover:bg-[#F0F6FF] dark:hover:bg-[#0B1A3A] transition disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={`h-4 w-4 shrink-0 ${
+                            isRefreshing ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span>{isRefreshing ? 'Syncing…' : 'Refresh & Check Updates'}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
 
             <ThemeToggle compact />
 
@@ -328,8 +416,11 @@ export const AppShell: React.FC<AppShellProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => onNavigate('profile')}
-                className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-[#1A6BFF]/50 bg-[#1A6BFF] text-white flex items-center justify-center text-xs font-bold"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate('profile');
+                }}
+                className="h-9 w-9 shrink-0 rounded-full overflow-hidden ring-2 ring-[#1A6BFF]/50 bg-[#1A6BFF] text-white flex items-center justify-center text-xs font-bold"
                 aria-label="Open profile"
               >
                 {user.avatarUrl ? (

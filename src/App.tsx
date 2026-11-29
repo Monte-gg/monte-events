@@ -11,6 +11,7 @@ import {
   createRoomOnApi,
   deleteAccountOnApi,
   deleteExpenseOnApi,
+  deleteMediaOnApi,
   deleteRoomOnApi,
   fetchInvitePreviewFromApi,
   fetchMediaFromApi,
@@ -30,6 +31,7 @@ import {
   addGuestInSupabase,
   createRoomDirectlyInSupabase,
   deleteEventInSupabase,
+  deleteMediaDirectlyInSupabase,
   deleteRoomDirectlyInSupabase,
   fetchInvitePreviewDirectlyFromSupabase,
   fetchProfileFromSupabase,
@@ -822,6 +824,129 @@ function MonteAppContent() {
     }
   }, [currentPage, activeEventId]);
 
+  // Real-time & background notifications for Chats, New Rooms, Posted Media, Guests/Payments, and App Updates
+  useEffect(() => {
+    if (!isAuthenticated || isGuestMode) return;
+
+    const channel = supabase
+      .channel('monte-live-notifications')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages' },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const senderName = String(row.sender_name || 'Someone');
+          const senderId = String(row.sender_id || '');
+          const roomId = String(row.room_id || '');
+          const text = String(row.text || 'Sent a message');
+          if (
+            (supabaseUserId && senderId === supabaseUserId) ||
+            senderName.toLowerCase() === (userRef.current.name || '').toLowerCase()
+          ) {
+            return;
+          }
+          const ev = eventsRef.current.find((e) => e.id === roomId);
+          pushNotification({
+            id: `rt-msg-${String(row.id || Date.now())}`,
+            title: `💬 ${senderName}${ev ? ` · ${ev.name}` : ''}`,
+            body: text.slice(0, 120),
+            eventId: roomId || undefined,
+            channelId: 'monte-chats',
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'rooms' },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const roomName = String(row.name || 'New Event Room');
+          const createdBy = String(row.created_by || 'A member');
+          const hostEmail = String(row.host_email || '').toLowerCase();
+          if (
+            (hostEmail &&
+              userRef.current.email &&
+              hostEmail === userRef.current.email.toLowerCase()) ||
+            createdBy.toLowerCase() === (userRef.current.name || '').toLowerCase()
+          ) {
+            return;
+          }
+          pushNotification({
+            id: `rt-room-${String(row.id || Date.now())}`,
+            title: `🎉 New Room: ${roomName}`,
+            body: `${createdBy} created a new event room${row.location ? ` at ${String(row.location)}` : ''}.`,
+            eventId: String(row.id || '') || undefined,
+            channelId: 'monte-rooms',
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'media' },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const uploader = String(row.uploaded_by || 'A member');
+          const title = String(row.title || 'New photo/video');
+          const eventName = String(row.event_name || 'Event Room');
+          const roomId = String(row.room_id || '');
+          if (uploader.toLowerCase() === (userRef.current.name || '').toLowerCase()) {
+            return;
+          }
+          pushNotification({
+            id: `rt-media-${String(row.id || Date.now())}`,
+            title: `📸 New Media in ${eventName}`,
+            body: `${uploader} posted "${title}".`,
+            eventId: roomId || undefined,
+            channelId: 'monte-media',
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'guests' },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const prev = payload.old as Record<string, unknown>;
+          const justPaid = Boolean(row.paid) && !Boolean(prev?.paid);
+          if (!justPaid) return;
+          const guestName = String(row.name || 'A guest');
+          const amount = Number(row.amount || 0);
+          const roomId = String(row.room_id || '');
+          const ev = eventsRef.current.find((e) => e.id === roomId);
+          pushNotification({
+            id: `rt-paid-${String(row.id || Date.now())}`,
+            title: `✅ Payment Confirmed${ev ? ` · ${ev.name}` : ''}`,
+            body: `${guestName} paid KES ${amount.toLocaleString()} via M-PESA.`,
+            eventId: roomId || undefined,
+            channelId: 'monte-payments',
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [isAuthenticated, isGuestMode, supabaseUserId, pushNotification]);
+
+  // Notify device once whenever a newer APK version is detected
+  const notifiedUpdateVerRef = useRef<string>('');
+  useEffect(() => {
+    if (
+      appUpdateInfo?.hasUpdate &&
+      appUpdateInfo.latestVersion &&
+      notifiedUpdateVerRef.current !== appUpdateInfo.latestVersion
+    ) {
+      notifiedUpdateVerRef.current = appUpdateInfo.latestVersion;
+      pushNotification({
+        id: `app-update-${appUpdateInfo.latestVersion}`,
+        title: `🚀 Monte Events v${appUpdateInfo.latestVersion} Available`,
+        body: 'A new update is ready! Tap to download the latest APK.',
+        channelId: 'monte-updates',
+      });
+    }
+  }, [appUpdateInfo, pushNotification]);
+
   // Keep Members instant (0ms cache + live guests/hosts + signed-in user fallback)
   useEffect(() => {
     if (isGuestMode) return;
@@ -1061,6 +1186,29 @@ function MonteAppContent() {
       setAuthModal({ open: true, mode, message });
     },
     []
+  );
+
+  const handleDeleteMedia = useCallback(
+    (mediaId: string) => {
+      if (isGuestMode) {
+        promptGuestToSignUp('Sign in to manage and delete uploaded media.');
+        return;
+      }
+      setMedia((prev) => prev.filter((m) => m.id !== mediaId));
+      setLightboxState((prev) => {
+        if (!prev) return null;
+        const remaining = prev.items.filter((m) => m.id !== mediaId);
+        if (remaining.length === 0) return null;
+        return {
+          items: remaining,
+          index: Math.min(prev.index, remaining.length - 1),
+        };
+      });
+      void deleteMediaDirectlyInSupabase(mediaId);
+      void deleteMediaOnApi(mediaId);
+      showToast('Media file deleted', 'info');
+    },
+    [isGuestMode, promptGuestToSignUp, showToast]
   );
 
   const handleExploreAsGuest = () => {
@@ -2408,6 +2556,7 @@ function MonteAppContent() {
               onDeleteExpense={handleDeleteExpense}
               onUpdateRoom={handleUpdateRoom}
               onUploadMedia={handleUploadMedia}
+              onDeleteMedia={handleDeleteMedia}
               onSendMessage={handleSendMessage}
               onToggleReaction={handleToggleReaction}
               onTogglePin={handleTogglePin}
@@ -2541,6 +2690,7 @@ function MonteAppContent() {
               media={media}
               user={user}
               onUploadMedia={handleUploadMedia}
+              onDeleteMedia={handleDeleteMedia}
               onSelectMedia={handleSelectMedia}
               onShowToast={showToast}
             />
@@ -2648,6 +2798,7 @@ function MonteAppContent() {
         onChangeIndex={(nextIndex) =>
           setLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))
         }
+        onDeleteMedia={handleDeleteMedia}
         onClose={() => setLightboxState(null)}
       />
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />

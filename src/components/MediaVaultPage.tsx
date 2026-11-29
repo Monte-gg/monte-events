@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Film, Image as ImageIcon, Play, UploadCloud } from 'lucide-react';
+import { Download, Film, Image as ImageIcon, Play, Trash2, UploadCloud } from 'lucide-react';
 import { MediaItem, MonteEvent, UserProfile } from '../types';
 import { AnimatePresence, motion } from 'motion/react';
 import { uploadFileToStorage } from '../lib/monteService';
@@ -12,6 +12,7 @@ interface MediaVaultPageProps {
   media: MediaItem[];
   user: UserProfile;
   onUploadMedia: (eventId: string, items: MediaItem[]) => void;
+  onDeleteMedia?: (mediaId: string) => void;
   onSelectMedia: (item: MediaItem, filteredList?: MediaItem[], index?: number) => void;
   onShowToast: (msg: string) => void;
 }
@@ -21,6 +22,7 @@ export const MediaVaultPage: React.FC<MediaVaultPageProps> = ({
   media,
   user,
   onUploadMedia,
+  onDeleteMedia,
   onSelectMedia,
   onShowToast,
 }) => {
@@ -234,28 +236,52 @@ export const MediaVaultPage: React.FC<MediaVaultPageProps> = ({
                   {item.duration}
                 </span>
               )}
-              <span
-                role="button"
-                tabIndex={0}
-                title="Download media"
-                aria-label={`Download ${item.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void downloadMediaFile(item);
-                  onShowToast(`Downloading "${item.title}"…`);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
+              <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                <span
+                  role="button"
+                  tabIndex={0}
+                  title="Download media"
+                  aria-label={`Download ${item.title}`}
+                  onClick={(e) => {
                     e.stopPropagation();
                     void downloadMediaFile(item);
                     onShowToast(`Downloading "${item.title}"…`);
-                  }
-                }}
-                className="absolute top-2.5 left-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-[#0A1430]/75 hover:bg-[#1A6BFF] text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 backdrop-blur-sm shadow transition"
-              >
-                <Download className="h-3.5 w-3.5" />
-              </span>
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void downloadMediaFile(item);
+                      onShowToast(`Downloading "${item.title}"…`);
+                    }
+                  }}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0A1430]/75 hover:bg-[#1A6BFF] text-white opacity-95 sm:opacity-0 sm:group-hover:opacity-100 backdrop-blur-sm shadow transition"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </span>
+                {onDeleteMedia && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    title="Delete media"
+                    aria-label={`Delete ${item.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteMedia(item.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onDeleteMedia(item.id);
+                      }
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600/85 hover:bg-red-600 text-white opacity-95 sm:opacity-0 sm:group-hover:opacity-100 backdrop-blur-sm shadow transition"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </span>
+                )}
+              </div>
               <div className="absolute bottom-3 left-3 right-3">
                 <p className="truncate text-xs sm:text-sm font-bold text-white">
                   {item.title}

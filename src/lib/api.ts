@@ -1156,6 +1156,17 @@ export async function createExpenseOnApi(
   }
 }
 
+export async function deleteMediaOnApi(mediaId: string): Promise<boolean> {
+  try {
+    await fetchJson(`/api/media/${encodeURIComponent(mediaId)}`, {
+      method: 'DELETE',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function deleteExpenseOnApi(
   roomId: string,
   expenseId: string

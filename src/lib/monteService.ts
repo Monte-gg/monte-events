@@ -431,6 +431,18 @@ export async function deleteEventInSupabase(eventId: string) {
   }
 }
 
+export async function deleteMediaDirectlyInSupabase(mediaId: string): Promise<boolean> {
+  try {
+    await Promise.allSettled([
+      supabase.from('media').delete().eq('id', mediaId),
+      supabase.from('event_media').delete().eq('id', mediaId),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function submitGuestMpesaCodeInSupabase(
   guestId: string,
   mpesaCode: string
