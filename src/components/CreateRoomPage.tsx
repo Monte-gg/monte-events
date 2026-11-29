@@ -267,6 +267,23 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   const [payoutReference, setPayoutReference] = useState('');
   const [bankName, setBankName] = useState('KCB');
   const [unlockPhone, setUnlockPhone] = useState('');
+  const [unlockPhoneTouched, setUnlockPhoneTouched] = useState(false);
+
+  const hostMpesaCheck = validateKenyanPhone(mpesaNumber, {
+    requireSafaricom: true,
+    allowEmpty: true,
+  });
+  const unlockPhoneCheck = validateKenyanPhone(unlockPhone, {
+    requireSafaricom: true,
+  });
+  const showHostMpesaError =
+    Boolean(mpesaNumber.trim()) && !hostMpesaCheck.valid;
+  const showUnlockPhoneError =
+    (Boolean(unlockPhone.trim()) || unlockPhoneTouched) && !unlockPhoneCheck.valid;
+  const isStep3PhoneInvalid =
+    payoutType === 'room_wallet'
+      ? Boolean(mpesaNumber.trim()) && !hostMpesaCheck.valid
+      : !unlockPhoneCheck.valid;
   const [unlockStage, setUnlockStage] = useState<
     'idle' | 'initiating' | 'waiting_pin' | 'error'
   >('idle');
@@ -662,6 +679,12 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
 
     // Option 1: Free Room Wallet — create immediately at KES 0
     if (!isDirectPayout) {
+      if (mpesaNumber.trim() && !hostMpesaCheck.valid) {
+        setUnlockError(
+          hostMpesaCheck.error || 'Please enter a valid Safaricom M-PESA number.'
+        );
+        return;
+      }
       await finalizeRoomCreation();
       return;
     }
@@ -1852,14 +1875,35 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
 
                 {/* Dynamic Inputs for Selected Payout Mode */}
                 {payoutType === 'room_wallet' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
-                    <input
-                      type="tel"
-                      value={mpesaNumber}
-                      onChange={(e) => setMpesaNumber(e.target.value)}
-                      placeholder="Host M-PESA Phone (07... / 01...)"
-                      className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5 items-start">
+                    <div>
+                      <input
+                        type="tel"
+                        value={mpesaNumber}
+                        onChange={(e) => {
+                          setMpesaNumber(e.target.value);
+                          if (unlockError) setUnlockError(null);
+                        }}
+                        placeholder="Host M-PESA Phone (07... / 01...)"
+                        className={`w-full rounded-xl border bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:outline-none ${
+                          showHostMpesaError
+                            ? 'border-red-500 focus:border-red-500'
+                            : mpesaNumber.trim() && hostMpesaCheck.valid
+                            ? 'border-emerald-500 focus:border-emerald-500'
+                            : 'border-[#D6E6FF] dark:border-[#2B7FFF]/30 focus:border-emerald-500'
+                        }`}
+                      />
+                      {showHostMpesaError && (
+                        <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                          {hostMpesaCheck.error}
+                        </p>
+                      )}
+                      {mpesaNumber.trim() && hostMpesaCheck.valid && (
+                        <p className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          ✓ Valid Safaricom M-PESA ({hostMpesaCheck.local})
+                        </p>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={mpesaName}
@@ -1871,7 +1915,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                 )}
 
                 {payoutType === 'till_direct' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5 items-start">
                     <input
                       type="text"
                       value={payoutAccount}
@@ -1886,18 +1930,40 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       placeholder="Business / Recipient Name"
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
                     />
-                    <input
-                      type="tel"
-                      value={unlockPhone}
-                      onChange={(e) => setUnlockPhone(e.target.value)}
-                      placeholder="M-PESA phone for KES 40 fee"
-                      className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
-                    />
+                    <div>
+                      <input
+                        type="tel"
+                        value={unlockPhone}
+                        onChange={(e) => {
+                          setUnlockPhone(e.target.value);
+                          if (unlockError) setUnlockError(null);
+                        }}
+                        onBlur={() => setUnlockPhoneTouched(true)}
+                        placeholder="M-PESA phone for KES 40 fee"
+                        className={`w-full rounded-xl border bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:outline-none ${
+                          showUnlockPhoneError
+                            ? 'border-red-500 focus:border-red-500'
+                            : unlockPhone.trim() && unlockPhoneCheck.valid
+                            ? 'border-emerald-500 focus:border-emerald-500'
+                            : 'border-amber-500/40 focus:border-amber-500'
+                        }`}
+                      />
+                      {showUnlockPhoneError && (
+                        <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                          {unlockPhoneCheck.error}
+                        </p>
+                      )}
+                      {unlockPhone.trim() && unlockPhoneCheck.valid && (
+                        <p className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          ✓ Valid Safaricom M-PESA
+                        </p>
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {payoutType === 'paybill_direct' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5 items-start">
                     <input
                       type="text"
                       value={payoutAccount}
@@ -1919,18 +1985,40 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       placeholder="Recipient Name"
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
                     />
-                    <input
-                      type="tel"
-                      value={unlockPhone}
-                      onChange={(e) => setUnlockPhone(e.target.value)}
-                      placeholder="M-PESA phone for KES 40 fee"
-                      className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
-                    />
+                    <div>
+                      <input
+                        type="tel"
+                        value={unlockPhone}
+                        onChange={(e) => {
+                          setUnlockPhone(e.target.value);
+                          if (unlockError) setUnlockError(null);
+                        }}
+                        onBlur={() => setUnlockPhoneTouched(true)}
+                        placeholder="M-PESA phone for KES 40 fee"
+                        className={`w-full rounded-xl border bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:outline-none ${
+                          showUnlockPhoneError
+                            ? 'border-red-500 focus:border-red-500'
+                            : unlockPhone.trim() && unlockPhoneCheck.valid
+                            ? 'border-emerald-500 focus:border-emerald-500'
+                            : 'border-amber-500/40 focus:border-amber-500'
+                        }`}
+                      />
+                      {showUnlockPhoneError && (
+                        <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                          {unlockPhoneCheck.error}
+                        </p>
+                      )}
+                      {unlockPhone.trim() && unlockPhoneCheck.valid && (
+                        <p className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          ✓ Valid Safaricom M-PESA
+                        </p>
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {payoutType === 'bank_direct' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5 items-start">
                     <select
                       value={bankName}
                       onChange={(e) => setBankName(e.target.value)}
@@ -1959,13 +2047,35 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                       placeholder="Account Name"
                       className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-emerald-500 focus:outline-none"
                     />
-                    <input
-                      type="tel"
-                      value={unlockPhone}
-                      onChange={(e) => setUnlockPhone(e.target.value)}
-                      placeholder="M-PESA phone for KES 40 fee"
-                      className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:border-amber-500 focus:outline-none"
-                    />
+                    <div>
+                      <input
+                        type="tel"
+                        value={unlockPhone}
+                        onChange={(e) => {
+                          setUnlockPhone(e.target.value);
+                          if (unlockError) setUnlockError(null);
+                        }}
+                        onBlur={() => setUnlockPhoneTouched(true)}
+                        placeholder="M-PESA phone for KES 40 fee"
+                        className={`w-full rounded-xl border bg-white dark:bg-[#13224A] px-3 py-2.5 text-xs sm:text-sm text-[#0A1E5C] dark:text-white focus:outline-none ${
+                          showUnlockPhoneError
+                            ? 'border-red-500 focus:border-red-500'
+                            : unlockPhone.trim() && unlockPhoneCheck.valid
+                            ? 'border-emerald-500 focus:border-emerald-500'
+                            : 'border-amber-500/40 focus:border-amber-500'
+                        }`}
+                      />
+                      {showUnlockPhoneError && (
+                        <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                          {unlockPhoneCheck.error}
+                        </p>
+                      )}
+                      {unlockPhone.trim() && unlockPhoneCheck.valid && (
+                        <p className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          ✓ Valid Safaricom M-PESA
+                        </p>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -2049,7 +2159,8 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                   disabled={
                     isCreating ||
                     unlockStage === 'initiating' ||
-                    unlockStage === 'waiting_pin'
+                    unlockStage === 'waiting_pin' ||
+                    isStep3PhoneInvalid
                   }
                   className={`inline-flex items-center gap-2 rounded-2xl disabled:opacity-60 px-7 py-3.5 text-sm font-extrabold text-white shadow-monte transition active:scale-95 ${
                     isDirectPayout

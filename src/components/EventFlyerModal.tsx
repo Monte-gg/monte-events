@@ -22,10 +22,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { MonteEvent } from '../types';
 import { formatDateShort, formatKES } from '../data/sampleData';
-import { EASE_SKIPER } from './MotionPrimitives';
 
 interface EventFlyerModalProps {
   event: MonteEvent | null;
@@ -703,60 +701,50 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
   };
 
   return createPortal(
-    <AnimatePresence>
-      <motion.div
-        key="event-flyer-backdrop"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2 }}
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-[#081128]/85 backdrop-blur-md p-3 sm:p-5"
-        onClick={onClose}
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-3 sm:p-5 opacity-100"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-[#D6E6FF] dark:border-[#2563EB]/40 bg-white dark:bg-[#0B1220] opacity-100 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
       >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.94, y: 18 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: 18 }}
-          transition={{ duration: 0.28, ease: EASE_SKIPER }}
-          className="relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-[#D6E6FF] dark:border-[#2563EB]/35 bg-white dark:bg-[#081128] shadow-2xl overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Modal Header */}
-          <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[#D6E6FF] dark:border-[#2563EB]/25 px-4 sm:px-5 py-3.5 bg-[#F0F6FF]/85 dark:bg-[#0D1C42]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-sm">
-                <Sparkles className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="truncate text-sm sm:text-base font-extrabold text-[#081128] dark:text-white">
-                  Your Event Flyer is Ready!
-                </h2>
-                <p className="truncate text-[11px] text-[#081128]/65 dark:text-white/65">
-                  Export as PNG Image, PDF, or Word (.doc) with scannable QR code
-                </p>
-              </div>
+        {/* Modal Header */}
+        <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[#D6E6FF] dark:border-[#2563EB]/25 px-4 sm:px-5 py-3.5 bg-[#F0F6FF] dark:bg-[#0D1C42] opacity-100">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-sm">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm sm:text-base font-extrabold text-[#081128] dark:text-white">
+                Your Event Flyer is Ready!
+              </h2>
+              <p className="truncate text-[11px] text-[#081128]/65 dark:text-white/65">
+                Export as PNG Image, PDF, or Word (.doc) with scannable QR code
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#D6E6FF] dark:border-[#2563EB]/35 bg-white dark:bg-[#081128] text-[#081128] dark:text-white hover:border-[#2563EB] transition"
-              aria-label="Close flyer modal"
-            >
-              <X className="h-4 w-4" />
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#D6E6FF] dark:border-[#2563EB]/35 bg-white dark:bg-[#0B1220] text-[#081128] dark:text-white hover:border-[#2563EB] transition"
+            aria-label="Close flyer modal"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-          {/* Scrollable Body: Flyer Preview + Export Controls */}
-          <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-5 p-4 sm:p-5 items-start md:items-center">
-            {/* 4:5 Flyer Poster */}
-            <div className="md:col-span-7 flex justify-center">
-              <div
-                className={`relative w-full max-w-[390px] aspect-[4/5] rounded-3xl overflow-hidden shadow-2xl border flex flex-col justify-between ${
-                  isDark
-                    ? 'bg-[#081128] text-white border-[#2563EB]/40'
-                    : 'bg-[#F4F8FF] text-[#081128] border-[#2563EB]/30'
-                }`}
-              >
+        {/* Scrollable Body: Flyer Preview + Export Controls */}
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-5 p-4 sm:p-5 items-start md:items-center bg-white dark:bg-[#0B1220] opacity-100">
+          {/* 4:5 Flyer Poster */}
+          <div className="md:col-span-7 flex justify-center">
+            <div
+              className={`relative w-full max-w-[390px] aspect-[4/5] rounded-3xl overflow-hidden shadow-2xl border flex flex-col justify-between opacity-100 ${
+                isDark
+                  ? 'bg-[#0B1220] text-white border-[#2563EB]/45'
+                  : 'bg-white text-[#081128] border-[#2563EB]/35'
+              }`}
+            >
                 {/* Top Half Cover Photo */}
                 <div className="relative h-[38%] w-full overflow-hidden bg-gradient-to-br from-[#0B2E8F] to-[#2563EB]">
                   {event.coverImage && (
@@ -815,7 +803,7 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
                     <div
                       className={`rounded-xl border p-2 ${
                         isDark
-                          ? 'bg-[#0F1D40]/85 border-[#2563EB]/40'
+                          ? 'bg-[#0F1D40] border-[#2563EB]/40'
                           : 'bg-white/95 border-[#2563EB]/25'
                       }`}
                     >
@@ -830,7 +818,7 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
                     <div
                       className={`rounded-xl border p-2 ${
                         isDark
-                          ? 'bg-[#0F1D40]/85 border-[#2563EB]/40'
+                          ? 'bg-[#0F1D40] border-[#2563EB]/40'
                           : 'bg-white/95 border-[#2563EB]/25'
                       }`}
                     >
@@ -845,7 +833,7 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
                     <div
                       className={`rounded-xl border p-2 ${
                         isDark
-                          ? 'bg-[#0F1D40]/85 border-[#2563EB]/40'
+                          ? 'bg-[#0F1D40] border-[#2563EB]/40'
                           : 'bg-white/95 border-[#2563EB]/25'
                       }`}
                     >
@@ -860,7 +848,7 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
                     <div
                       className={`rounded-xl border p-2 ${
                         isDark
-                          ? 'bg-[#0F1D40]/85 border-[#2563EB]/40'
+                          ? 'bg-[#0F1D40] border-[#2563EB]/40'
                           : 'bg-white/95 border-[#2563EB]/25'
                       }`}
                     >
@@ -1108,9 +1096,8 @@ export const EventFlyerModal: React.FC<EventFlyerModalProps> = ({
               </button>
             </div>
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>,
+        </div>
+      </div>,
     document.body
   );
 };

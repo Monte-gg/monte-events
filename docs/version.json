@@ -1,6 +1,6 @@
 {
-  "version": "2.8.2",
+  "version": "2.8.3",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "'Take Me to the App' now only appears right after a new Google sign-up sets their password — existing accounts go straight to the Dashboard."
+  "releaseNotes": "Made Event Flyer Modal completely solid & opaque with a darker backdrop so background text never bleeds through, and wired live/on-blur Kenyan M-PESA validation onto Create Event Step 3 phone inputs."
 }
