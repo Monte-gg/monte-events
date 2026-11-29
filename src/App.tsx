@@ -1422,9 +1422,6 @@ function MonteAppContent() {
     setSecurityReloginPrompt({ open: false, userId: '' });
     setIsAuthenticated(true);
     setCurrentPage('dashboard');
-    if (!Capacitor.isNativePlatform()) {
-      setShowOpenInAppPrompt(true);
-    }
     showToast('Welcome to MONTE EVENTS!');
   };
 
@@ -3003,8 +3000,10 @@ function MonteAppContent() {
               }
             }
             setSecurityReloginPrompt({ open: false, userId: '' });
+            const wasGoogleSignUpSetup = googlePasswordGate.mode === 'setup';
             setGooglePasswordGate(null);
-            if (!Capacitor.isNativePlatform()) {
+            // "Take Me to the App" only after a NEW Google sign-up has set their password
+            if (wasGoogleSignUpSetup && !Capacitor.isNativePlatform()) {
               setShowOpenInAppPrompt(true);
             }
           }}

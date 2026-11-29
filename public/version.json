@@ -1,6 +1,6 @@
 {
-  "version": "2.8.1",
+  "version": "2.8.2",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Removed the profile-completion gate from Create Room and enforced filling in required details in each Create Room step before proceeding to the next step."
+  "releaseNotes": "'Take Me to the App' now only appears right after a new Google sign-up sets their password — existing accounts go straight to the Dashboard."
 }
