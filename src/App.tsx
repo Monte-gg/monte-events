@@ -83,6 +83,7 @@ import { AuthPage } from './components/AuthPage';
 import { EmailVerifiedPage } from './components/EmailVerifiedPage';
 import { EventInvitePreviewPage } from './components/EventInvitePreviewPage';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
+import { GooglePasswordGateModal } from './components/GooglePasswordGateModal';
 import { AppShell } from './components/AppShell';
 import { DashboardPage } from './components/DashboardPage';
 import { CreateRoomPage } from './components/CreateRoomPage';
@@ -201,6 +202,13 @@ function MonteAppContent() {
   const [showResetPasswordModal, setShowResetPasswordModal] = useState<boolean>(
     () => detectResetPasswordFromUrl()
   );
+  const [googlePasswordGate, setGooglePasswordGate] = useState<{
+    mode: 'setup' | 'verify';
+    email: string;
+    name: string;
+    avatarUrl?: string;
+    userId: string;
+  } | null>(null);
   const [authModal, setAuthModal] = useState<{
     open: boolean;
     mode: 'login' | 'signup';
@@ -279,6 +287,7 @@ function MonteAppContent() {
         email?: string;
         created_at?: string;
         user_metadata?: Record<string, unknown>;
+        app_metadata?: Record<string, unknown>;
       } | null
     ) => {
       if (!mounted) return;
@@ -355,6 +364,28 @@ function MonteAppContent() {
         verified: metaVerified || prev.verified,
         profileCompleted: metaVerified || prev.profileCompleted,
       }));
+
+      // Google Sign-In Password Gate: first-time Google users set a password; returning Google users enter their password
+      const appMeta = (sessionUser.app_metadata || {}) as Record<string, unknown>;
+      const providers = Array.isArray(appMeta.providers)
+        ? (appMeta.providers as string[])
+        : [];
+      const isGoogleUser =
+        appMeta.provider === 'google' || providers.includes('google');
+      const hasGooglePassword = Boolean(meta.google_password_set);
+      const pwUnlocked =
+        typeof window !== 'undefined' &&
+        window.sessionStorage.getItem(`monte-pw-unlocked-${uid}`) === '1';
+
+      if (isGoogleUser && !pwUnlocked && sessionUser.email) {
+        setGooglePasswordGate({
+          mode: hasGooglePassword ? 'verify' : 'setup',
+          email: sessionUser.email,
+          name: googleName,
+          avatarUrl: googleAvatar || undefined,
+          userId: uid,
+        });
+      }
 
       // Automatically prompt brand-new users right after creating an account to complete their profile
       if (isRecentSignup && !metaVerified && typeof window !== 'undefined') {
@@ -1281,6 +1312,10 @@ function MonteAppContent() {
     avatarUrl?: string;
   }) => {
     if (!payload?.userId) return;
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(`monte-pw-unlocked-${payload.userId}`, '1');
+    }
+    setGooglePasswordGate(null);
     const wasGuest = isGuestMode;
     setIsGuestMode(false);
     setAuthModal({ open: false, mode: 'login', message: null });
@@ -1346,6 +1381,19 @@ function MonteAppContent() {
   };
 
   const handleLogout = async () => {
+    if (typeof window !== 'undefined') {
+      try {
+        for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+          const k = window.sessionStorage.key(i);
+          if (k && k.startsWith('monte-pw-unlocked-')) {
+            window.sessionStorage.removeItem(k);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setGooglePasswordGate(null);
     if (!isGuestMode) {
       await signOutSupabase();
     }
@@ -2783,6 +2831,33 @@ function MonteAppContent() {
             setAuthModal({ open: false, mode: 'signup', message: null })
           }
           onLogin={handleLogin}
+          onShowToast={showToast}
+        />
+      )}
+
+      {/* Google Sign-In Password Setup / Verification Gate */}
+      {googlePasswordGate && (
+        <GooglePasswordGateModal
+          mode={googlePasswordGate.mode}
+          email={googlePasswordGate.email}
+          name={googlePasswordGate.name}
+          avatarUrl={googlePasswordGate.avatarUrl}
+          onUnlocked={() => {
+            if (typeof window !== 'undefined') {
+              try {
+                window.sessionStorage.setItem(
+                  `monte-pw-unlocked-${googlePasswordGate.userId}`,
+                  '1'
+                );
+              } catch {
+                // ignore storage errors
+              }
+            }
+            setGooglePasswordGate(null);
+          }}
+          onSignOut={() => {
+            void handleLogout();
+          }}
           onShowToast={showToast}
         />
       )}

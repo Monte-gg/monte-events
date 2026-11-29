@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.5.3';
+export const APP_VERSION = '2.6.0';
 export const ANDROID_APK_URL =
   'https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk';
 const VERSION_MANIFEST_URL =

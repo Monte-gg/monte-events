@@ -1,6 +1,6 @@
 {
-  "version": "2.5.3",
+  "version": "2.6.0",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Shortened header search placeholder so it never clips and gave Step 2 extra-event time pickers full width so AM/PM displays cleanly."
+  "releaseNotes": "Added Google Sign-In Password Setup & Verification screen so Google users set and confirm their login password on sign-in."
 }
