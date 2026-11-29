@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCheck,
-  MapPin,
   MessageCircle,
   Search,
   Send,
@@ -336,16 +336,21 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
                             : 'hover:bg-[#F0F6FF]/60 dark:hover:bg-[#0B1A3A]'
                         }`}
                       >
-                        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl overflow-hidden bg-[#1A6BFF] text-white font-extrabold text-sm shadow-sm">
-                          {friend.avatarUrl ? (
-                            <img
-                              src={friend.avatarUrl}
-                              alt={friend.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <span>{friend.initials}</span>
-                          )}
+                        <div className="relative h-11 w-11 shrink-0">
+                          <div className="h-full w-full rounded-full overflow-hidden ring-2 ring-[#1A6BFF]/25 bg-[#1A6BFF] text-white flex items-center justify-center font-extrabold text-sm shadow-sm">
+                            {friend.avatarUrl ? (
+                              <img
+                                src={friend.avatarUrl}
+                                alt={friend.name}
+                                className="h-full w-full object-cover object-top"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                }}
+                              />
+                            ) : (
+                              <span>{friend.initials}</span>
+                            )}
+                          </div>
                           <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-[#13224A]" />
                         </div>
 
@@ -425,43 +430,47 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
             )
           ) : selectedFriend ? (
             /* 1-on-1 Friend Direct Message Thread */
-            <div className="flex flex-col h-full flex-1 min-h-0 rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] overflow-hidden shadow-sm">
-              {/* Friend Header */}
-              <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white dark:bg-[#0B1A3A] px-4 py-3">
-                <div className="flex items-center gap-3 min-w-0">
+            <div className="flex flex-col h-full flex-1 min-h-0 rounded-none sm:rounded-3xl border-0 sm:border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] overflow-hidden shadow-sm">
+              {/* Clean Friend Header — zero overlap, crisp circular avatar + outside green dot */}
+              <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white dark:bg-[#0B1A3A] px-2.5 sm:px-4 py-2.5">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setMobileShowChat(false)}
-                    className="md:hidden rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 px-2.5 py-1.5 text-xs font-bold text-[#0A1E5C] dark:text-white"
+                    aria-label="Back to chats"
+                    className="md:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[#F0F6FF] dark:hover:bg-[#13224A] text-[#0A1E5C] dark:text-white transition"
                   >
-                    ← Back
+                    <ArrowLeft className="h-5 w-5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onViewMemberProfile(selectedFriend)}
-                    className="flex items-center gap-3 min-w-0 text-left group"
+                    className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden text-left group"
                   >
-                    <div className="relative h-10 w-10 shrink-0 rounded-2xl overflow-hidden bg-[#1A6BFF] flex items-center justify-center text-white font-extrabold text-sm ring-2 ring-transparent group-hover:ring-[#1A6BFF] transition">
-                      {selectedFriend.avatarUrl ? (
-                        <img
-                          src={selectedFriend.avatarUrl}
-                          alt={selectedFriend.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span>{selectedFriend.initials}</span>
-                      )}
+                    <div className="relative h-10 w-10 shrink-0">
+                      <div className="h-full w-full rounded-full overflow-hidden ring-2 ring-[#1A6BFF]/30 group-hover:ring-[#1A6BFF] bg-[#1A6BFF] flex items-center justify-center text-white font-extrabold text-sm transition">
+                        {selectedFriend.avatarUrl ? (
+                          <img
+                            src={selectedFriend.avatarUrl}
+                            alt={selectedFriend.name}
+                            className="h-full w-full object-cover object-top"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        ) : (
+                          <span>{selectedFriend.initials}</span>
+                        )}
+                      </div>
                       <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-[#0B1A3A]" />
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm sm:text-base font-extrabold text-[#0A1E5C] dark:text-white group-hover:text-[#1A6BFF] dark:group-hover:text-[#2B7FFF] transition-colors">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-sm sm:text-base font-extrabold text-[#0A1E5C] dark:text-white group-hover:text-[#1A6BFF] dark:group-hover:text-[#2B7FFF] transition-colors leading-tight">
                         {selectedFriend.name}
                       </h3>
-                      <p className="truncate text-[11px] font-semibold text-[#0A1E5C]/65 dark:text-white/65 inline-flex items-center gap-1.5">
-                        <span>@{selectedFriend.username}</span>
-                        <span>•</span>
-                        <MapPin className="h-3 w-3 text-[#1A6BFF]" />
-                        <span>{selectedFriend.location}</span>
+                      <p className="truncate text-[11px] font-semibold text-[#0A1E5C]/65 dark:text-white/65">
+                        @{selectedFriend.username}
+                        {selectedFriend.location ? ` · ${selectedFriend.location}` : ''}
                       </p>
                     </div>
                   </button>
@@ -469,9 +478,9 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onViewMemberProfile(selectedFriend)}
-                  className="shrink-0 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] hover:border-[#1A6BFF] px-3 py-1.5 text-xs font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] transition"
+                  className="shrink-0 rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-[#F0F6FF] dark:bg-[#13224A] hover:border-[#1A6BFF] px-3 py-1.5 text-xs font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] transition"
                 >
-                  View Profile
+                  Profile
                 </button>
               </div>
 

@@ -9,7 +9,6 @@ import {
   ExternalLink,
   Loader2,
   RefreshCw,
-  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import { APP_VERSION, AppUpdateInfo } from '../lib/appVersion';
@@ -140,9 +139,13 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
           className="w-full max-w-md rounded-3xl border border-[#2B7FFF]/35 bg-[#0A1430] text-white p-6 sm:p-7 shadow-2xl space-y-5 text-center animate-slide-up"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Glowing Blue App Icon */}
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1A6BFF] to-[#0B2E8F] shadow-[0_0_32px_rgba(26,107,255,0.55)]">
-            <Smartphone className="h-8 w-8 text-white" />
+          {/* Glowing Monte Events App Icon */}
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1A6BFF] to-[#0B2E8F] shadow-[0_0_32px_rgba(26,107,255,0.55)] p-2">
+            <img
+              src="./favicon.svg"
+              alt="Monte Events"
+              className="h-full w-full object-contain"
+            />
           </div>
 
           <div>

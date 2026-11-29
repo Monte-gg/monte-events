@@ -1,6 +1,6 @@
 {
-  "version": "2.5.1",
+  "version": "2.5.2",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Added WhatsApp-style read/delivered double ticks on the Chats list (Events & Friends) and Friend DM bubbles."
+  "releaseNotes": "Polished Friend Chat header layout, fixed circular avatars & outside green online dots, and added the official Monte Events app icon to the Update screen."
 }
