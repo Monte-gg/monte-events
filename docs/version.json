@@ -1,6 +1,6 @@
 {
-  "version": "2.6.0",
+  "version": "2.6.1",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Added Google Sign-In Password Setup & Verification screen so Google users set and confirm their login password on sign-in."
+  "releaseNotes": "Room hosts are automatically marked Paid with zero duplicate host entries in Guests or Chat, plus a 'Done — Take Me to the App' deep-link handoff after web/Google login."
 }

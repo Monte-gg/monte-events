@@ -242,16 +242,65 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
 
   const mediaInputRef = useRef<HTMLInputElement>(null);
 
+  const isGuestHost = useMemo(() => {
+    const hostEmail = (event.hostEmail || (isHost ? user.email : '') || '')
+      .trim()
+      .toLowerCase();
+    const hostName = (event.createdBy || (isHost ? user.name : '') || '')
+      .trim()
+      .toLowerCase();
+    return (g: Guest) => {
+      const gEmail = (g.email || '').trim().toLowerCase();
+      const gName = (g.name || '').trim().toLowerCase();
+      if (hostEmail && gEmail && gEmail === hostEmail) return true;
+      if (hostName && gName && gName === hostName) return true;
+      if (isHost) {
+        if (user.email && gEmail && gEmail === user.email.trim().toLowerCase()) return true;
+        if (user.name && gName && gName === user.name.trim().toLowerCase()) return true;
+      }
+      return false;
+    };
+  }, [event.hostEmail, event.createdBy, isHost, user.email, user.name]);
+
+  // Deduplicate guests and ensure any host entry is always marked Paid (never duplicate "me")
+  const normalizedGuests = useMemo(() => {
+    const byKey = new Map<string, Guest>();
+    let hostAdded = false;
+    for (const raw of event.guests) {
+      const hostMatch = isGuestHost(raw);
+      const normalized: Guest = hostMatch
+        ? { ...raw, paid: true, paymentStatus: 'confirmed', online: isHost ? true : raw.online }
+        : raw;
+      if (hostMatch) {
+        if (hostAdded) continue;
+        hostAdded = true;
+        byKey.set('__host__', normalized);
+        continue;
+      }
+      const key =
+        (normalized.email && normalized.email.trim().toLowerCase()) ||
+        normalized.name.trim().toLowerCase() ||
+        normalized.id;
+      const existing = byKey.get(key);
+      if (!existing || (!existing.paid && normalized.paid)) {
+        byKey.set(key, normalized);
+      }
+    }
+    return Array.from(byKey.values());
+  }, [event.guests, isGuestHost, isHost]);
+
   const paidGuests = useMemo(
-    () => event.guests.filter((g) => g.paid),
-    [event.guests]
+    () => normalizedGuests.filter((g) => g.paid),
+    [normalizedGuests]
   );
   const paidPct = useMemo(
     () =>
-      event.guests.length > 0
-        ? Math.round((paidGuests.length / event.guests.length) * 100)
+      normalizedGuests.length > 0
+        ? Math.round((paidGuests.length / normalizedGuests.length) * 100)
+        : isHost
+        ? 100
         : 0,
-    [paidGuests.length, event.guests.length]
+    [paidGuests.length, normalizedGuests.length, isHost]
   );
 
   const collectedAmount = useMemo(
@@ -305,7 +354,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
 
   const filteredGuests = useMemo(() => {
     const q = guestSearch.trim().toLowerCase();
-    return event.guests.filter((g) => {
+    return normalizedGuests.filter((g) => {
       if (guestFilter === 'paid' && !g.paid) return false;
       if (guestFilter === 'pending' && g.paid) return false;
       if (!q) return true;
@@ -313,7 +362,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
         g.name.toLowerCase().includes(q) || g.phone.toLowerCase().includes(q)
       );
     });
-  }, [event.guests, guestFilter, guestSearch]);
+  }, [normalizedGuests, guestFilter, guestSearch]);
 
   const handleCopyLink = () => {
     const url = `https://monte-gg.github.io/monte-events/?join=${event.inviteCode}`;
@@ -528,7 +577,8 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
 
           <div className="flex flex-wrap items-center md:justify-end gap-2 w-full md:w-auto md:max-w-[52%]">
             {onJoinRoom &&
-              !event.guests.some(
+              !isHost &&
+              !normalizedGuests.some(
                 (g) =>
                   (user.email && g.email === user.email) ||
                   g.name.toLowerCase() === user.name.toLowerCase()
@@ -755,7 +805,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
       <div className="flex overflow-x-auto sm:grid sm:grid-cols-4 gap-1.5 sm:gap-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-white dark:bg-[#13224A] p-1.5">
         {(
           [
-            { id: 'guests', label: 'Guests', icon: Users, count: event.guests.length },
+            { id: 'guests', label: 'Guests', icon: Users, count: normalizedGuests.length },
             { id: 'budget', label: 'Budget', icon: Wallet },
             { id: 'media', label: 'Media', icon: ImageIcon, count: media.length },
             {
@@ -894,7 +944,9 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                     </p>
 
                     <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-1">
-                      {!currentUserGuest && user.memberSince !== 'Preview Mode'
+                      {isHost
+                        ? '✓ You are hosting this room — your spot is automatically confirmed & paid!'
+                        : !currentUserGuest && user.memberSince !== 'Preview Mode'
                         ? 'Join this room first so your verified M-PESA STK Push payment is linked to your guest spot.'
                         : currentUserGuest?.paid
                         ? `✓ Payment Verified${currentUserGuest.mpesaCode ? ` (${currentUserGuest.mpesaCode})` : ''} — You are officially In the Event!`
@@ -904,7 +956,12 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                 </div>
 
                 <div className="w-full sm:w-auto shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  {!currentUserGuest && user.memberSince !== 'Preview Mode' ? (
+                  {isHost ? (
+                    <span className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 px-5 py-3 text-xs sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Host • Paid
+                    </span>
+                  ) : !currentUserGuest && user.memberSince !== 'Preview Mode' ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1001,7 +1058,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                 </p>
               </div>
               <span className="rounded-full bg-[#F0F6FF] dark:bg-[#0B1A3A] px-3.5 py-1.5 text-xs font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF]">
-                {paidGuests.length} of {event.guests.length} Paid ({paidPct}%)
+                {paidGuests.length} of {normalizedGuests.length} Paid ({paidPct}%)
               </span>
             </div>
             <ScrollProgressBar percent={paidPct} heightClass="h-3" />
@@ -1081,6 +1138,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
           <div className="space-y-2.5">
             {filteredGuests.map((guest) => {
               const isFlashing = justConfirmedId === guest.id;
+              const guestIsHost = isGuestHost(guest);
               return (
                 <motion.div
                   key={guest.id}
@@ -1150,7 +1208,12 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
 
                   {/* Verified ProwlPay Payment Status & Host Remove Guest */}
                   <div className="flex items-center gap-2 self-start sm:self-center">
-                    {guest.paid ? (
+                    {guestIsHost ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Host • Paid
+                      </span>
+                    ) : guest.paid ? (
                       <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                         <ShieldCheck className="h-3.5 w-3.5" />
                         Verified via M-PESA
@@ -1161,7 +1224,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
                         Unpaid
                       </span>
                     )}
-                    {isHost && (
+                    {isHost && !guestIsHost && (
                       <button
                         type="button"
                         onClick={() => onRemoveGuestFromEvent(event.id, guest.id)}

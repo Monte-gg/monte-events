@@ -102,9 +102,110 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, typingUser]);
 
-  const onlineGuests = useMemo(
-    () => event.guests.filter((g) => g.online),
-    [event.guests]
+  // Build a single deduplicated member list so the Host and Current User ALWAYS appear ONLY ONCE
+  const chatMembers = useMemo(() => {
+    type ChatMemberRow = {
+      id: string;
+      name: string;
+      initials: string;
+      avatarColor: string;
+      online: boolean;
+      paid: boolean;
+      isHostEntry: boolean;
+      isMe: boolean;
+    };
+
+    const hostEmail = (event.hostEmail || (isHost ? user.email : '') || '')
+      .trim()
+      .toLowerCase();
+    const hostName = (event.createdBy || (isHost ? user.name : '') || 'Host')
+      .trim();
+    const hostNameLower = hostName.toLowerCase();
+    const myEmail = (user.email || '').trim().toLowerCase();
+    const myNameLower = (user.name || '').trim().toLowerCase();
+
+    const makeInitials = (fullName: string) => {
+      const parts = fullName.trim().split(/\s+/);
+      return ((parts[0]?.[0] || 'M') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase();
+    };
+
+    const rows: ChatMemberRow[] = [];
+    const seenKeys = new Set<string>();
+
+    const registerKey = (email?: string, name?: string) => {
+      const e = (email || '').trim().toLowerCase();
+      const n = (name || '').trim().toLowerCase();
+      if (e) seenKeys.add(`e:${e}`);
+      if (n) seenKeys.add(`n:${n}`);
+    };
+    const isSeen = (email?: string, name?: string) => {
+      const e = (email || '').trim().toLowerCase();
+      const n = (name || '').trim().toLowerCase();
+      return (e ? seenKeys.has(`e:${e}`) : false) || (n ? seenKeys.has(`n:${n}`) : false);
+    };
+
+    // 1. Add the Room Host ONCE (Host is always Paid)
+    rows.push({
+      id: `host-${event.id}`,
+      name: isHost ? user.name : hostName,
+      initials: isHost ? user.initials : makeInitials(hostName),
+      avatarColor: '#1A6BFF',
+      online: isHost ? true : event.guests.some((g) => {
+        const ge = (g.email || '').trim().toLowerCase();
+        const gn = (g.name || '').trim().toLowerCase();
+        return ((hostEmail && ge === hostEmail) || gn === hostNameLower) && g.online;
+      }),
+      paid: true,
+      isHostEntry: true,
+      isMe: isHost,
+    });
+    registerKey(hostEmail, hostName);
+    if (isHost) {
+      registerKey(myEmail, user.name);
+    }
+
+    // 2. Add each unique guest (skipping duplicates of host or already-added guests)
+    for (const g of event.guests) {
+      if (isSeen(g.email, g.name)) continue;
+      const gEmail = (g.email || '').trim().toLowerCase();
+      const gNameLower = (g.name || '').trim().toLowerCase();
+      const isMe =
+        (Boolean(myEmail) && gEmail === myEmail) ||
+        (Boolean(myNameLower) && gNameLower === myNameLower);
+      rows.push({
+        id: g.id,
+        name: g.name,
+        initials: g.initials || makeInitials(g.name),
+        avatarColor: g.avatarColor || '#1A6BFF',
+        online: isMe ? true : g.online,
+        paid: g.paid,
+        isHostEntry: false,
+        isMe,
+      });
+      registerKey(g.email, g.name);
+    }
+
+    // 3. If current user is not the host and not yet in the list, add them ONCE
+    if (!isHost && user.name && !isSeen(myEmail, user.name)) {
+      rows.push({
+        id: `me-${event.id}`,
+        name: user.name,
+        initials: user.initials || makeInitials(user.name),
+        avatarColor: '#1A6BFF',
+        online: true,
+        paid: false,
+        isHostEntry: false,
+        isMe: true,
+      });
+      registerKey(myEmail, user.name);
+    }
+
+    return rows;
+  }, [event.id, event.hostEmail, event.createdBy, event.guests, isHost, user.email, user.name, user.initials]);
+
+  const onlineMembersCount = useMemo(
+    () => chatMembers.filter((m) => m.online).length,
+    [chatMembers]
   );
 
   const pinnedMessages = useMemo(
@@ -217,9 +318,9 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
               {event.name}
             </h3>
             <p className="truncate text-[11px] font-semibold text-[#0A1E5C]/65 dark:text-white/65">
-              {event.guests.length + 1} members ·{' '}
+              {chatMembers.length} member{chatMembers.length === 1 ? '' : 's'} ·{' '}
               <span className="text-emerald-600 dark:text-emerald-400">
-                {onlineGuests.length + 1} online
+                {onlineMembersCount} online
               </span>
             </p>
           </div>
@@ -321,7 +422,7 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
                   Room Members
                 </span>
                 <span className="text-[10px] font-extrabold text-[#0A1E5C]/55 dark:text-white/55">
-                  {event.guests.length + 1}
+                  {chatMembers.length}
                 </span>
               </button>
               {isHost && (
@@ -555,12 +656,12 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
                     {msg.isMe && (
                       <CheckCheck
                         className={`h-3.5 w-3.5 ${
-                          onlineGuests.length > 0
+                          onlineMembersCount > 1
                             ? 'text-[#38BDF8]'
                             : 'text-white/65'
                         }`}
                         aria-label={
-                          onlineGuests.length > 0 ? 'Read by squad' : 'Delivered'
+                          onlineMembersCount > 1 ? 'Read by squad' : 'Delivered'
                         }
                       />
                     )}
@@ -751,7 +852,7 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
             <div className="flex items-center justify-between border-b border-[#D6E6FF] dark:border-[#2B7FFF]/20 px-4 py-3.5">
               <div>
                 <h4 className="text-sm font-extrabold text-[#0A1E5C] dark:text-white">
-                  Room Members ({event.guests.length + 1})
+                  Room Members ({chatMembers.length})
                 </h4>
                 <p className="text-[11px] text-[#0A1E5C]/60 dark:text-white/60">
                   Online &amp; payment status
@@ -770,58 +871,53 @@ export const EventChatRoom: React.FC<EventChatRoomProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
-              {/* Current User */}
-              <div className="flex items-center justify-between rounded-2xl bg-[#F0F6FF] dark:bg-[#0B1A3A] p-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="relative h-9 w-9 rounded-full bg-[#1A6BFF] text-white flex items-center justify-center text-xs font-extrabold">
-                    {user.initials}
-                    <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-[#0B1A3A]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-[#0A1E5C] dark:text-white">
-                      {user.name} (Host)
-                    </p>
-                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Online
-                    </p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="h-3 w-3" />
-                  Paid
-                </span>
-              </div>
-
-              {event.guests.map((g) => (
+              {chatMembers.map((m) => (
                 <div
-                  key={g.id}
-                  className="flex items-center justify-between rounded-2xl border border-[#D6E6FF]/80 dark:border-[#2B7FFF]/20 p-2.5"
+                  key={m.id}
+                  className={`flex items-center justify-between rounded-2xl p-2.5 ${
+                    m.isMe
+                      ? 'bg-[#F0F6FF] dark:bg-[#0B1A3A]'
+                      : 'border border-[#D6E6FF]/80 dark:border-[#2B7FFF]/20'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
                       className="relative h-9 w-9 shrink-0 rounded-full text-white flex items-center justify-center text-xs font-extrabold"
-                      style={{ backgroundColor: g.avatarColor }}
+                      style={{ backgroundColor: m.avatarColor }}
                     >
-                      {g.initials}
+                      {m.initials}
                       <span
-                        className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-[#13224A] ${
-                          g.online ? 'bg-emerald-400' : 'bg-slate-400'
+                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-[#13224A] ${
+                          m.online ? 'bg-emerald-400' : 'bg-slate-400'
                         }`}
                       />
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-xs font-bold text-[#0A1E5C] dark:text-white">
-                        {g.name}
+                        {m.name}
+                        {m.isHostEntry && m.isMe
+                          ? ' (Host · You)'
+                          : m.isHostEntry
+                          ? ' (Host)'
+                          : m.isMe
+                          ? ' (You)'
+                          : ''}
                       </p>
-                      <p className="text-[11px] text-[#0A1E5C]/55 dark:text-white/55">
-                        {g.online ? 'Online' : 'Offline'}
+                      <p
+                        className={`text-[11px] font-semibold ${
+                          m.online
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-[#0A1E5C]/55 dark:text-white/55'
+                        }`}
+                      >
+                        {m.online ? 'Online' : 'Offline'}
                       </p>
                     </div>
                   </div>
-                  {g.paid ? (
+                  {m.paid ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
                       <CheckCircle2 className="h-3 w-3" />
-                      Paid
+                      {m.isHostEntry ? 'Host · Paid' : 'Paid'}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#D6E6FF] dark:bg-[#0B1A3A] px-2.5 py-0.5 text-[10px] font-bold text-[#0B2E8F] dark:text-[#D6E6FF]">

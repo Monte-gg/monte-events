@@ -83,7 +83,9 @@ import { AuthPage } from './components/AuthPage';
 import { EmailVerifiedPage } from './components/EmailVerifiedPage';
 import { EventInvitePreviewPage } from './components/EventInvitePreviewPage';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
+import { Capacitor } from '@capacitor/core';
 import { GooglePasswordGateModal } from './components/GooglePasswordGateModal';
+import { OpenInAppModal } from './components/OpenInAppModal';
 import { AppShell } from './components/AppShell';
 import { DashboardPage } from './components/DashboardPage';
 import { CreateRoomPage } from './components/CreateRoomPage';
@@ -209,6 +211,7 @@ function MonteAppContent() {
     avatarUrl?: string;
     userId: string;
   } | null>(null);
+  const [showOpenInAppPrompt, setShowOpenInAppPrompt] = useState(false);
   const [authModal, setAuthModal] = useState<{
     open: boolean;
     mode: 'login' | 'signup';
@@ -1377,6 +1380,9 @@ function MonteAppContent() {
     });
     setIsAuthenticated(true);
     setCurrentPage('dashboard');
+    if (!Capacitor.isNativePlatform()) {
+      setShowOpenInAppPrompt(true);
+    }
     showToast('Welcome to MONTE EVENTS!');
   };
 
@@ -1890,6 +1896,13 @@ function MonteAppContent() {
       }
 
       const targetEvent = events.find((e) => e.id === roomId);
+      if (targetEvent && isUserRoomHost(targetEvent)) {
+        showToast(
+          'You are hosting this room — your spot is already confirmed & paid!',
+          'info'
+        );
+        return;
+      }
       const optimisticGuest: Guest = {
         id: `g-join-${Date.now()}`,
         name: user.name,
@@ -1989,6 +2002,28 @@ function MonteAppContent() {
     if (targetEvent && !isUserRoomHost(targetEvent)) {
       showToast('Only the room host can add guests to this room.', 'info');
       return;
+    }
+    const guestEmail = (guest.email || '').trim().toLowerCase();
+    const guestName = (guest.name || '').trim().toLowerCase();
+    if (targetEvent) {
+      const hostEmail = (targetEvent.hostEmail || user.email || '').trim().toLowerCase();
+      const hostName = (targetEvent.createdBy || user.name || '').trim().toLowerCase();
+      if (
+        (guestEmail && hostEmail && guestEmail === hostEmail) ||
+        (guestName && hostName && guestName === hostName)
+      ) {
+        showToast('You are already the host of this room (spot confirmed & paid).', 'info');
+        return;
+      }
+      const alreadyExists = targetEvent.guests.some(
+        (g) =>
+          (guestEmail && g.email && g.email.trim().toLowerCase() === guestEmail) ||
+          (guestName && g.name.trim().toLowerCase() === guestName)
+      );
+      if (alreadyExists) {
+        showToast(`${guest.name} is already in this room.`, 'info');
+        return;
+      }
     }
     setEvents((prev) =>
       prev.map((ev) =>
@@ -2854,6 +2889,9 @@ function MonteAppContent() {
               }
             }
             setGooglePasswordGate(null);
+            if (!Capacitor.isNativePlatform()) {
+              setShowOpenInAppPrompt(true);
+            }
           }}
           onSignOut={() => {
             void handleLogout();
@@ -2861,6 +2899,14 @@ function MonteAppContent() {
           onShowToast={showToast}
         />
       )}
+
+      {/* Post-Login "Done — Take Me to the App" Handoff Modal (Web only) */}
+      <OpenInAppModal
+        open={showOpenInAppPrompt && !googlePasswordGate}
+        userName={user.name}
+        userEmail={user.email}
+        onContinueWeb={() => setShowOpenInAppPrompt(false)}
+      />
 
       {/* Set New Password Modal (?reset=true or PASSWORD_RECOVERY) */}
       <ResetPasswordModal

@@ -224,8 +224,15 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
                   const msgs = messagesByEvent[ev.id] || [];
                   const lastMsg = msgs[msgs.length - 1];
                   const isSelected = ev.id === selectedEventId;
-                  const onlineCount =
-                    ev.guests.filter((g) => g.online).length + 1;
+                  const otherOnlineCount = ev.guests.filter((g) => {
+                    if (!g.online) return false;
+                    const sameEmail =
+                      user.email && g.email && g.email.toLowerCase() === user.email.toLowerCase();
+                    const sameName =
+                      user.name && g.name.toLowerCase() === user.name.toLowerCase();
+                    return !sameEmail && !sameName;
+                  }).length;
+                  const onlineCount = otherOnlineCount + 1;
 
                   return (
                     <button
