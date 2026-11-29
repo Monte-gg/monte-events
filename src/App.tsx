@@ -1546,11 +1546,6 @@ function MonteAppContent() {
       );
       return;
     }
-    if (!user.verified && !user.profileCompleted) {
-      setCompleteProfileModal({ open: true, isNewAccount: false });
-      showToast('Please complete your profile details before creating a room.', 'info');
-      return;
-    }
     setEvents((prev) => [newEvent, ...prev]);
     const welcomeMsg: ChatMessage = {
       id: `welcome-${Date.now()}`,
@@ -2302,17 +2297,6 @@ function MonteAppContent() {
     }, 30000);
     return () => window.clearInterval(timer);
   }, [currentPage, isGuestMode, handleRefreshMembers]);
-
-  // Profile-completion gate: users must fill in their details before they can create a room
-  const isProfileComplete = Boolean(user.verified || user.profileCompleted);
-  useEffect(() => {
-    if (currentPage !== 'create') return;
-    if (isGuestMode || !isAuthenticated) return;
-    if (isProfileComplete) return;
-    setCurrentPage('dashboard');
-    setCompleteProfileModal({ open: true, isNewAccount: false });
-    showToast('Please complete your profile details before creating a room.', 'info');
-  }, [currentPage, isGuestMode, isAuthenticated, isProfileComplete, showToast]);
 
   const handleRefreshAll = useCallback(async () => {
     if (isRefreshing) return;

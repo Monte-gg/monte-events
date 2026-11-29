@@ -154,8 +154,48 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
 }) => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [direction, setDirection] = useState<1 | -1>(1);
+  const [stepError, setStepError] = useState<string | null>(null);
+
+  const validateStep = (targetStep: 1 | 2): string | null => {
+    if (targetStep === 1) {
+      if (eventType === 'Custom' && !customType.trim()) {
+        return 'Please enter your custom event type before proceeding.';
+      }
+      return null;
+    }
+    if (targetStep === 2) {
+      if (!name.trim()) {
+        return 'Please enter an Event Name before proceeding.';
+      }
+      if (!date) {
+        return 'Please select a Start Date before proceeding.';
+      }
+      if (!startTime) {
+        return 'Please select a Start Time before proceeding.';
+      }
+      if (endDate && endDate < date) {
+        return 'End Date cannot be earlier than the Start Date.';
+      }
+      if (!location.trim()) {
+        return 'Please enter or locate a Venue / Location before proceeding.';
+      }
+      return null;
+    }
+    return null;
+  };
 
   const goToStep = (next: 1 | 2 | 3) => {
+    if (next > step) {
+      for (let s = step; s < next; s += 1) {
+        const err = validateStep(s as 1 | 2);
+        if (err) {
+          setStepError(err);
+          onShowToast(err);
+          return;
+        }
+      }
+    }
+    setStepError(null);
     setDirection(next >= step ? 1 : -1);
     setStep(next);
   };
@@ -863,16 +903,25 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
               {eventType === 'Custom' && (
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
-                    Custom Event Type
+                    Custom Event Type *
                   </label>
                   <input
                     type="text"
                     value={customType}
-                    onChange={(e) => setCustomType(e.target.value)}
+                    onChange={(e) => {
+                      setCustomType(e.target.value);
+                      if (stepError) setStepError(null);
+                    }}
                     placeholder="e.g. Tech Summit, Safari Camp, Festival, Crusade"
                     className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-2.5 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                   />
                 </div>
+              )}
+
+              {stepError && step === 1 && (
+                <p className="rounded-xl border border-red-400/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-600 dark:text-red-400">
+                  {stepError}
+                </p>
               )}
 
               <div className="flex justify-end pt-2">
@@ -916,7 +965,10 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                   <input
                     type="text"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (stepError) setStepError(null);
+                    }}
                     placeholder="e.g. Nanyuki Weekend Roadtrip / Nairobi Summer Fest"
                     className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-3 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                   />
@@ -1037,7 +1089,10 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                     <input
                       type="text"
                       value={location}
-                      onChange={(e) => setLocation(e.target.value)}
+                      onChange={(e) => {
+                        setLocation(e.target.value);
+                        if (stepError) setStepError(null);
+                      }}
                       placeholder="e.g. Uhuru Gardens / Lake Naivasha / Diani"
                       className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] pl-10 pr-4 py-2.5 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                     />
@@ -1435,6 +1490,12 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                   </div>
                 </div>
               </div>
+
+              {stepError && step === 2 && (
+                <p className="rounded-xl border border-red-400/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-600 dark:text-red-400">
+                  {stepError}
+                </p>
+              )}
 
               <div className="flex items-center justify-between pt-2">
                 <button
