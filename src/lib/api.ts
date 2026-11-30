@@ -510,9 +510,47 @@ export async function fetchEventPayoutsOnApi(eventId: string): Promise<{
   }
 }
 
+export async function requestWithdrawalOtpOnApi(payload: {
+  eventId: string;
+  phoneNumber?: string;
+  accessToken: string;
+}): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch(
+      `${API_BASE_URL}/api/events/${encodeURIComponent(payload.eventId)}/withdraw/request-otp`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${payload.accessToken}`,
+        },
+        body: JSON.stringify({ phoneNumber: payload.phoneNumber || '' }),
+      }
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      message?: string;
+      error?: string;
+    };
+    if (!res.ok || !json.success) {
+      return {
+        success: false,
+        error: json.error || `Could not send verification code (HTTP ${res.status})`,
+      };
+    }
+    return { success: true, message: json.message };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Network error sending verification code.',
+    };
+  }
+}
+
 export async function initiateHostWithdrawalOnApi(payload: {
   eventId: string;
   phoneNumber: string;
+  otp: string;
   accessToken: string;
 }): Promise<{ success: boolean; payout?: PayoutRecord; error?: string }> {
   try {
@@ -524,7 +562,7 @@ export async function initiateHostWithdrawalOnApi(payload: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${payload.accessToken}`,
         },
-        body: JSON.stringify({ phoneNumber: payload.phoneNumber }),
+        body: JSON.stringify({ phoneNumber: payload.phoneNumber, otp: payload.otp }),
       }
     );
     const json = (await res.json().catch(() => ({}))) as {

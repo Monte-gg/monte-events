@@ -87,3 +87,35 @@ ALTER TABLE IF EXISTS public.payments
 
 CREATE INDEX IF NOT EXISTS idx_payments_provider_reference ON public.payments (provider_reference);
 CREATE INDEX IF NOT EXISTS idx_payments_purpose ON public.payments (payment_purpose);
+
+-- 7. Atomic partial unique index on public.payouts so only ONE in-flight payout can exist per event
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payouts_one_inflight_per_event
+  ON public.payouts (event_id)
+  WHERE status IN ('PENDING', 'PROCESSING', 'SUBMITTED');
+
+-- 8. Create public.payout_otps for 6-digit Brevo Email OTP Host Withdrawal Verification
+CREATE TABLE IF NOT EXISTS public.payout_otps (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id UUID NOT NULL,
+  host_user_id UUID NOT NULL,
+  otp_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  used BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payout_otps_lookup
+  ON public.payout_otps (event_id, host_user_id, used);
+
+-- Lock down payout_otps completely to backend service_role (no client read/write policies)
+ALTER TABLE public.payout_otps ENABLE ROW LEVEL SECURITY;
+
+-- 9. Harden public.payments RLS (clients can only read their own payments; service_role writes all verified payments)
+ALTER TABLE IF EXISTS public.payments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users can read own payments" ON public.payments;
+CREATE POLICY "Users can read own payments"
+  ON public.payments
+  FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);

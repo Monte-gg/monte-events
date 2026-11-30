@@ -1,6 +1,9 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { supabase, isSupabaseConfigured } from './supabase.js';
 import {
   sendAccountDeletedEmail,
@@ -11,6 +14,7 @@ import {
   sendPaymentSubmittedToHostEmail,
   sendRoomJoinedEmail,
   sendWelcomeEmail,
+  sendWithdrawalOtpEmail,
 } from './mailer.js';
 import {
   calculateServiceFee,
@@ -31,38 +35,39 @@ import {
 } from './validation.js';
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT) || 3000;
 const FRONTEND_URL = (
   process.env.FRONTEND_URL || 'https://monte-gg.github.io/monte-events'
 ).replace(/\/+$/, '');
 
+const DEFAULT_CORS_ORIGINS = [
+  'https://monte-gg.github.io',
+  'https://localhost',
+  'capacitor://localhost',
+];
+
 const configuredOrigins = (
-  process.env.CORS_ORIGIN || 'https://monte-gg.github.io'
+  process.env.CORS_ORIGIN || DEFAULT_CORS_ORIGINS.join(',')
 )
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))
-  .filter(Boolean);
+  .filter((o) => Boolean(o) && o !== '*');
 
 const allowedOrigins = new Set([
+  ...DEFAULT_CORS_ORIGINS,
   ...configuredOrigins,
-  'https://monte-gg.github.io',
-  'https://localhost',
-  'http://localhost',
-  'capacitor://localhost',
-  'http://localhost:5173',
-  'http://localhost:4173',
 ]);
+
+app.use(helmet());
 
 app.use(
   cors({
     origin(origin, callback) {
+      // Allow same-origin / server-to-server / native requests without Origin header
       if (!origin) return callback(null, true);
       const normalized = origin.replace(/\/+$/, '');
-      if (
-        allowedOrigins.has(normalized) ||
-        /^https?:\/\/localhost(:\d+)?$/i.test(normalized) ||
-        /^capacitor:\/\/localhost$/i.test(normalized)
-      ) {
+      if (allowedOrigins.has(normalized)) {
         return callback(null, true);
       }
       return callback(new Error(`CORS blocked for origin: ${origin}`));
@@ -71,7 +76,72 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '1mb' }));
+
+// Global & sensitive endpoint rate limiters
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many requests. Please slow down and try again shortly.' },
+});
+
+const stkLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.user?.id || req.ip || 'anon'),
+  message: {
+    success: false,
+    error: 'Too many M-PESA payment attempts. Please wait 10 minutes before trying again.',
+  },
+});
+
+const payoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.user?.id || req.ip || 'anon'),
+  message: {
+    success: false,
+    error: 'Too many withdrawal requests. Please wait 15 minutes before trying again.',
+  },
+});
+
+app.use('/api', apiLimiter);
+
+// Shared JWT authentication middleware — verifies Supabase Bearer token and attaches req.user
+async function requireAuth(req, res, next) {
+  if (!requireSupabase(res)) return;
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required. Please sign in first.',
+      });
+    }
+    const { data: userData, error: userErr } = await supabase.auth.getUser(token);
+    if (userErr || !userData?.user) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired session. Please sign in again.',
+      });
+    }
+    req.user = userData.user;
+    return next();
+  } catch (err) {
+    console.error('[auth] requireAuth error:', err?.message);
+    return res.status(401).json({
+      success: false,
+      error: 'Authentication verification failed.',
+    });
+  }
+}
 
 function requireSupabase(res) {
   if (!isSupabaseConfigured || !supabase) {
@@ -190,11 +260,10 @@ app.get('/api/members', async (_req, res) => {
 
 // POST /api/profile/sync — guarantee every signed-in user (incl. Google sign-ups) has a public.profiles row
 // so they ALWAYS appear in the Members directory. Uses the service role, so RLS can never block it.
-app.post('/api/profile/sync', async (req, res) => {
+app.post('/api/profile/sync', requireAuth, async (req, res) => {
   if (!requireSupabase(res)) return;
   try {
-    const authUser = await getAuthenticatedUser(req, res);
-    if (!authUser) return;
+    const authUser = req.user;
 
     const meta = authUser.user_metadata || {};
     const body = req.body || {};
@@ -1399,7 +1468,7 @@ async function handleDeleteAccount(req, res) {
 }
 
 app.delete('/api/auth/delete-account', handleDeleteAccount);
-app.delete('/api/account', handleDeleteAccount);
+app.delete('/api/account', requireAuth, handleDeleteAccount);
 
 // ============================================================================
 // ProwlPay M-PESA STK Push (B2C Wallet Top-Up) & Status Polling
@@ -1425,7 +1494,7 @@ const FAILED_STK_STATUSES = [
 ];
 
 // 0a. POST /api/events/direct-unlock/initiate — KES 40 one-time host unlock STK Push for Direct Till/Paybill/Bank
-app.post('/api/events/direct-unlock/initiate', async (req, res) => {
+app.post('/api/events/direct-unlock/initiate', requireAuth, stkLimiter, async (req, res) => {
   if (!requireSupabase(res)) return;
   if (!isProwlpayConfigured()) {
     return res.status(503).json({
@@ -1435,17 +1504,20 @@ app.post('/api/events/direct-unlock/initiate', async (req, res) => {
   }
 
   try {
-    const authUser = await getAuthenticatedUser(req, res);
-    if (!authUser) return;
+    const authUser = req.user;
+    const UNLOCK_FEE_KES = 40; // Always hardcoded server-side — never trust client amount
 
     const { phone, method, account, reference: accountReference, label } = req.body || {};
-    const normalizedPhone = normalizeKenyanPhone(phone);
-    if (!normalizedPhone) {
+    const phoneCheck = validateKenyanPhone(phone, { requireSafaricom: true });
+    if (!phoneCheck.valid) {
       return res.status(400).json({
         success: false,
-        error: 'Enter a valid Kenyan M-PESA phone number (e.g. 0712 345 678) to pay the KES 40 unlock fee.',
+        error:
+          phoneCheck.error ||
+          'Enter a valid Safaricom M-PESA phone number (e.g. 0712 345 678) to pay the KES 40 unlock fee.',
       });
     }
+    const normalizedPhone = phoneCheck.mpesa254 || normalizeKenyanPhone(phone);
 
     const normalizedMethod = String(method || '').trim().toUpperCase();
     if (!['TILL', 'PAYBILL', 'BANK'].includes(normalizedMethod)) {
@@ -1788,7 +1860,7 @@ async function confirmAttendeePayment({
 }
 
 // 1. POST /api/payments/stk-push — Unified 100% ProwlPay STK Push (Room Wallet B2C Top-Up OR Direct Till/Paybill/Bank)
-app.post('/api/payments/stk-push', async (req, res) => {
+app.post('/api/payments/stk-push', requireAuth, stkLimiter, async (req, res) => {
   if (!requireSupabase(res)) return;
   if (!isProwlpayConfigured()) {
     return res.status(503).json({
@@ -1798,15 +1870,15 @@ app.post('/api/payments/stk-push', async (req, res) => {
   }
 
   try {
-    // Require authenticated Supabase user
-    const authUser = await getAuthenticatedUser(req, res);
-    if (!authUser) return;
+    // Verified Supabase JWT user attached by requireAuth
+    const authUser = req.user;
 
-    const { eventId, amount, phone, customerName } = req.body || {};
-    if (!eventId || !amount || !phone) {
+    // Ignore any client-supplied amount — always fetch the real ticket price from Supabase on the server
+    const { eventId, phone, customerName } = req.body || {};
+    if (!eventId || !phone) {
       return res.status(400).json({
         success: false,
-        error: 'eventId, amount, and phone are required.',
+        error: 'eventId and phone are required.',
       });
     }
 
@@ -1819,19 +1891,31 @@ app.post('/api/payments/stk-push', async (req, res) => {
     }
     const normalizedPhone = phoneCheck.mpesa254 || normalizeKenyanPhone(phone);
 
-    const ticketAmount = Math.round(Number(amount));
-    if (!ticketAmount || ticketAmount < 1) {
+    if (!UUID_RE.test(String(eventId))) {
       return res.status(400).json({
         success: false,
-        error: 'Payment amount must be at least KES 1.',
+        error: 'Valid event ID is required.',
       });
     }
 
-    // Look up event in Supabase to determine payout_type & channel
-    let loadedEvent = null;
-    if (UUID_RE.test(String(eventId))) {
-      const loaded = await loadEventForWallet(String(eventId));
-      loadedEvent = loaded?.event || null;
+    // Look up event in Supabase to get authoritative ticket price, payout_type & channel
+    const loaded = await loadEventForWallet(String(eventId));
+    const loadedEvent = loaded?.event || null;
+    if (!loadedEvent) {
+      return res.status(404).json({
+        success: false,
+        error: 'Event room not found.',
+      });
+    }
+
+    const ticketAmount = Math.round(
+      Number(loadedEvent.cost_per_person ?? loadedEvent.ticket_price ?? 0)
+    );
+    if (!ticketAmount || ticketAmount < 1) {
+      return res.status(400).json({
+        success: false,
+        error: 'This event does not have a valid ticket price configured.',
+      });
     }
 
     const payoutType = String(loadedEvent?.payout_type || 'room_wallet').toLowerCase();
@@ -2494,8 +2578,179 @@ app.get('/api/events/:eventId/payouts', async (req, res) => {
   }
 });
 
-// POST /api/events/:eventId/withdraw — Automatic Host M-PESA B2C Withdrawal via ProwlPay
-app.post('/api/events/:eventId/withdraw', async (req, res) => {
+const MAX_WITHDRAWAL_KES = 50000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const withdrawalLocks = new Set();
+
+function hashOtpCode(code) {
+  return crypto.createHash('sha256').update(String(code || '').trim()).digest('hex');
+}
+
+function safeHashEqual(hexA, hexB) {
+  if (!hexA || !hexB || hexA.length !== hexB.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(hexA, 'hex'), Buffer.from(hexB, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+async function calculateVerifiedAvailableBalance(eventId) {
+  const [{ data: paidRows, error: payErr }, { data: payoutRows, error: outErr }] =
+    await Promise.all([
+      supabase
+        .from('payments')
+        .select('amount, status, payment_purpose')
+        .eq('event_id', eventId)
+        .eq('status', 'paid'),
+      supabase
+        .from('payouts')
+        .select('amount, status')
+        .eq('event_id', eventId)
+        .in('status', ['PENDING', 'PROCESSING', 'SUBMITTED', 'COMPLETED']),
+    ]);
+
+  if (payErr) throw payErr;
+  if (outErr) throw outErr;
+
+  const verifiedCollected = (paidRows || [])
+    .filter((p) => {
+      const purpose = String(p.payment_purpose || 'guest_ticket').toLowerCase();
+      return purpose === 'guest_ticket';
+    })
+    .reduce((sum, p) => sum + Math.round(Number(p.amount || 0)), 0);
+
+  const alreadyDisbursedOrPending = (payoutRows || []).reduce(
+    (sum, p) => sum + Math.round(Number(p.amount || 0)),
+    0
+  );
+
+  return {
+    verifiedCollected,
+    alreadyDisbursedOrPending,
+    available: Math.max(0, Math.round(verifiedCollected - alreadyDisbursedOrPending)),
+  };
+}
+
+// POST /api/events/:eventId/withdraw/request-otp — Send 6-digit Brevo Email OTP to verified event host
+app.post(
+  '/api/events/:eventId/withdraw/request-otp',
+  requireAuth,
+  payoutLimiter,
+  async (req, res) => {
+    if (!requireSupabase(res)) return;
+    try {
+      const authUser = req.user;
+      const { eventId } = req.params;
+      if (!eventId || !UUID_RE.test(String(eventId))) {
+        return res.status(400).json({
+          success: false,
+          error: 'Valid event ID is required.',
+        });
+      }
+
+      const loaded = await loadEventForWallet(eventId);
+      if (!loaded) {
+        return res.status(404).json({ success: false, error: 'Event not found.' });
+      }
+      const { event } = loaded;
+      if (!isUserHostOfEvent(event, authUser)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Only the event host can request a withdrawal verification code.',
+        });
+      }
+      if (!authUser.email) {
+        return res.status(400).json({
+          success: false,
+          error: 'Your account has no email address to receive the verification code.',
+        });
+      }
+
+      const { available } = await calculateVerifiedAvailableBalance(eventId);
+      if (available <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: 'No verified Room Wallet balance is available to withdraw.',
+        });
+      }
+      if (available > MAX_WITHDRAWAL_KES) {
+        return res.status(400).json({
+          success: false,
+          error: `Withdrawals above KES ${MAX_WITHDRAWAL_KES.toLocaleString('en-KE')} require manual support review for safety.`,
+        });
+      }
+
+      const otpCode = String(crypto.randomInt(100000, 999999));
+      const otpHash = hashOtpCode(otpCode);
+      const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+
+      // Invalidate any previous unused OTP for this event & host
+      await supabase
+        .from('payout_otps')
+        .update({ used: true })
+        .eq('event_id', eventId)
+        .eq('host_user_id', authUser.id)
+        .eq('used', false);
+
+      const { error: otpInsertErr } = await supabase.from('payout_otps').insert({
+        event_id: eventId,
+        host_user_id: authUser.id,
+        otp_hash: otpHash,
+        expires_at: expiresAt,
+        attempts: 0,
+        used: false,
+      });
+
+      if (otpInsertErr) {
+        throw new Error(
+          otpInsertErr.message ||
+            'Could not store withdrawal OTP. Ensure the latest supabase_schema.sql has been run in Supabase.'
+        );
+      }
+
+      const eventTitle = event.title || event.name || 'Monte Event';
+      const hostDisplayName =
+        authUser.user_metadata?.full_name ||
+        authUser.user_metadata?.name ||
+        event.created_by ||
+        authUser.email;
+
+      const mailRes = await sendWithdrawalOtpEmail({
+        email: authUser.email,
+        hostName: hostDisplayName,
+        eventName: eventTitle,
+        amount: available,
+        phone: String(req.body?.phoneNumber || event.host_mpesa_phone || '').trim(),
+        otpCode,
+      });
+
+      if (!mailRes?.sent) {
+        return res.status(502).json({
+          success: false,
+          error: mailRes?.error || 'Could not send 6-digit verification email. Please try again.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: `A 6-digit verification code has been sent to ${authUser.email}. It expires in 10 minutes.`,
+        expiresInMinutes: 10,
+        available,
+      });
+    } catch (err) {
+      console.error('POST /api/events/:eventId/withdraw/request-otp failed:', err);
+      return res.status(500).json({
+        success: false,
+        error: err.message || 'Failed to send withdrawal verification code.',
+      });
+    }
+  }
+);
+
+// POST /api/events/:eventId/withdraw — Hardened Host M-PESA B2C Withdrawal via ProwlPay (OTP + Atomic Lock)
+app.post('/api/events/:eventId/withdraw', requireAuth, payoutLimiter, async (req, res) => {
   if (!requireSupabase(res)) return;
   if (!isProwlpayConfigured()) {
     return res.status(503).json({
@@ -2505,17 +2760,25 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
     });
   }
 
-  try {
-    const authUser = await getAuthenticatedUser(req, res);
-    if (!authUser) return;
+  const { eventId } = req.params;
+  if (!eventId || !UUID_RE.test(String(eventId))) {
+    return res.status(400).json({
+      success: false,
+      error: 'Valid event ID is required.',
+    });
+  }
 
-    const { eventId } = req.params;
-    if (!eventId || !UUID_RE.test(String(eventId))) {
-      return res.status(400).json({
-        success: false,
-        error: 'Valid event ID is required.',
-      });
-    }
+  // Atomic per-event withdrawal lock prevents concurrent double-payout races
+  if (withdrawalLocks.has(eventId)) {
+    return res.status(409).json({
+      success: false,
+      error: 'A withdrawal is already being processed for this room. Please wait.',
+    });
+  }
+  withdrawalLocks.add(eventId);
+
+  try {
+    const authUser = req.user;
 
     const loaded = await loadEventForWallet(eventId);
     if (!loaded) {
@@ -2542,24 +2805,92 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
     }
     const normalizedPhone = phoneCheck.mpesa254 || normalizeKenyanPhone(rawPhone);
 
+    // Require and verify 6-digit Email OTP
+    const rawOtp = String(req.body?.otp || '').trim();
+    if (!/^\d{6}$/.test(rawOtp)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter the 6-digit verification code sent to your email.',
+      });
+    }
+
+    const { data: otpRow, error: otpFetchErr } = await supabase
+      .from('payout_otps')
+      .select('*')
+      .eq('event_id', eventId)
+      .eq('host_user_id', authUser.id)
+      .eq('used', false)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (otpFetchErr || !otpRow) {
+      return res.status(400).json({
+        success: false,
+        error: 'No active verification code found. Please request a new 6-digit code.',
+      });
+    }
+
+    if (Number(otpRow.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      await supabase.from('payout_otps').update({ used: true }).eq('id', otpRow.id);
+      return res.status(429).json({
+        success: false,
+        error: 'Verification code locked after 5 failed attempts. Please request a new code.',
+      });
+    }
+
+    if (new Date(otpRow.expires_at).getTime() < Date.now()) {
+      await supabase.from('payout_otps').update({ used: true }).eq('id', otpRow.id);
+      return res.status(400).json({
+        success: false,
+        error: 'This verification code has expired. Please request a new 6-digit code.',
+      });
+    }
+
+    const candidateHash = hashOtpCode(rawOtp);
+    if (!safeHashEqual(candidateHash, String(otpRow.otp_hash || ''))) {
+      const nextAttempts = Number(otpRow.attempts || 0) + 1;
+      await supabase
+        .from('payout_otps')
+        .update({
+          attempts: nextAttempts,
+          ...(nextAttempts >= OTP_MAX_ATTEMPTS ? { used: true } : {}),
+        })
+        .eq('id', otpRow.id);
+      const remaining = Math.max(0, OTP_MAX_ATTEMPTS - nextAttempts);
+      return res.status(400).json({
+        success: false,
+        error:
+          remaining > 0
+            ? `Incorrect 6-digit verification code (${remaining} attempt${remaining === 1 ? '' : 's'} remaining).`
+            : 'Verification code locked after 5 failed attempts. Please request a new code.',
+      });
+    }
+
+    // Atomically consume the OTP so it can never be replayed
+    const { data: consumedOtp } = await supabase
+      .from('payout_otps')
+      .update({ used: true })
+      .eq('id', otpRow.id)
+      .eq('used', false)
+      .select('id')
+      .maybeSingle();
+
+    if (!consumedOtp) {
+      return res.status(409).json({
+        success: false,
+        error: 'Verification code was already used. Please request a new code.',
+      });
+    }
+
     // Save host_mpesa_phone onto the event for convenience
     await Promise.allSettled([
       supabase.from('rooms').update({ host_mpesa_phone: normalizedPhone }).eq('id', eventId),
       supabase.from('events').update({ host_mpesa_phone: normalizedPhone }).eq('id', eventId),
     ]);
 
-    const confirmedGuestsTotal = guests
-      .filter((g) => Boolean(g.paid) || g.payment_status === 'confirmed')
-      .reduce(
-        (sum, g) => sum + Math.round(Number(g.amount || event.cost_per_person || 0)),
-        0
-      );
-    const walletBalance = Math.max(
-      Number(event.wallet_balance || 0),
-      confirmedGuestsTotal
-    );
-    const walletWithdrawn = Number(event.wallet_withdrawn || 0);
-    const available = Math.max(0, Math.round(walletBalance - walletWithdrawn));
+    // Authoritative server-side balance calculation directly from verified payments minus payouts
+    const { verifiedCollected, available } = await calculateVerifiedAvailableBalance(eventId);
 
     const paidCount = guests.filter(
       (g) => Boolean(g.paid) || g.payment_status === 'confirmed'
@@ -2568,7 +2899,7 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
     const targetBudget = Number(event.total_budget || 0);
     const allGuestsPaid =
       (totalGuests > 0 && paidCount >= totalGuests) ||
-      (targetBudget > 0 && walletBalance >= targetBudget);
+      (targetBudget > 0 && verifiedCollected >= targetBudget);
 
     if (!allGuestsPaid) {
       return res.status(400).json({
@@ -2580,7 +2911,14 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
     if (available <= 0) {
       return res.status(400).json({
         success: false,
-        error: 'No available Room Wallet balance to withdraw.',
+        error: 'No available verified Room Wallet balance to withdraw.',
+      });
+    }
+
+    if (available > MAX_WITHDRAWAL_KES) {
+      return res.status(400).json({
+        success: false,
+        error: `Safety cap: single automated withdrawals cannot exceed KES ${MAX_WITHDRAWAL_KES.toLocaleString('en-KE')}.`,
       });
     }
 
@@ -2695,15 +3033,16 @@ app.post('/api/events/:eventId/withdraw', async (req, res) => {
       success: false,
       error: err.message || 'Failed to initiate host M-PESA withdrawal.',
     });
+  } finally {
+    withdrawalLocks.delete(eventId);
   }
 });
 
 // GET /api/payouts/:payoutId/status — Poll ProwlPay B2C transfer status & credit wallet_withdrawn
-app.get('/api/payouts/:payoutId/status', async (req, res) => {
+app.get('/api/payouts/:payoutId/status', requireAuth, async (req, res) => {
   if (!requireSupabase(res)) return;
   try {
-    const authUser = await getAuthenticatedUser(req, res);
-    if (!authUser) return;
+    const authUser = req.user;
 
     const { payoutId } = req.params;
     const { data: payout, error: fetchErr } = await supabase

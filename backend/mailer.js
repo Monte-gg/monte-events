@@ -324,3 +324,45 @@ export async function sendHostWithdrawalAlertEmail({
   });
   return sendEmail({ to: adminEmail, toName: 'Monte Events Owner', subject, html });
 }
+
+export async function sendWithdrawalOtpEmail({
+  email,
+  hostName,
+  eventName,
+  amount,
+  phone,
+  otpCode,
+}) {
+  const formattedAmt = Math.round(Number(amount || 0)).toLocaleString('en-KE');
+  const subject = `Your Monte Events Withdrawal Code: ${otpCode}`;
+
+  const html = renderMonteEmail({
+    subject,
+    heading: 'Confirm Your M-PESA Withdrawal',
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;">
+        Hi ${escapeHtml(hostName || 'Host')}, use the 6-digit verification code below to authorize your Room Wallet M-PESA withdrawal for <strong>${escapeHtml(eventName || 'your event')}</strong>.
+      </p>
+      <div style="margin:18px 0;padding:18px;border-radius:14px;background-color:#f0f6ff;border:1px solid #bfdbfe;text-align:center;">
+        <div style="font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#1e3a8a;margin-bottom:6px;">
+          6-Digit Security Code
+        </div>
+        <div style="font-size:32px;font-weight:900;letter-spacing:8px;color:#0b2e8f;font-family:monospace;">
+          ${escapeHtml(String(otpCode))}
+        </div>
+        <div style="font-size:12px;color:#475569;margin-top:8px;">
+          Expires in 10 minutes · Never share this code with anyone
+        </div>
+      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;padding:12px 16px;margin-bottom:14px;">
+        <tr><td style="padding:3px 0;font-size:13px;color:#0f172a;"><strong>Event:</strong> ${escapeHtml(eventName || 'Monte Event')}</td></tr>
+        <tr><td style="padding:3px 0;font-size:13px;color:#0f172a;"><strong>Amount:</strong> KES ${escapeHtml(formattedAmt)}</td></tr>
+        ${phone ? `<tr><td style="padding:3px 0;font-size:13px;color:#0f172a;"><strong>Destination M-PESA:</strong> ${escapeHtml(phone)}</td></tr>` : ''}
+      </table>
+      <p style="margin:0;font-size:12px;color:#64748b;">
+        If you did not request this withdrawal, ignore this email and change your Monte Events password immediately.
+      </p>
+    `,
+  });
+  return sendEmail({ to: email, toName: hostName || email, subject, html });
+}
