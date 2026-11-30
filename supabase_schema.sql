@@ -74,7 +74,7 @@ CREATE POLICY "Hosts can read own payouts"
   ON public.payouts
   FOR SELECT
   TO authenticated
-  USING (auth.uid() = host_user_id);
+  USING (auth.uid()::text = host_user_id::text);
 
 -- 6. Add unified ProwlPay columns to public.payments
 ALTER TABLE IF EXISTS public.payments
@@ -118,4 +118,4 @@ CREATE POLICY "Users can read own payments"
   ON public.payments
   FOR SELECT
   TO authenticated
-  USING (auth.uid() = user_id);
+  USING (auth.uid()::text = user_id::text);
