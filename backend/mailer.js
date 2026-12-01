@@ -391,3 +391,46 @@ export async function sendAdminOtpEmail({ email, adminName, otpCode, actionLabel
   });
   return sendEmail({ to: email, toName: adminName || email, subject, html });
 }
+
+export async function sendAccountBannedEmail({ email, name, reason }) {
+  const subject = 'Notice: Your Monte Events Account Has Been Suspended';
+  const html = renderMonteEmail({
+    subject,
+    heading: 'Your Monte Events Account Was Suspended',
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;">
+        Hi ${escapeHtml(name || 'there')}, your Monte Events account has been suspended by a platform administrator.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#fef2f2;border-radius:12px;border:1px solid #fecaca;padding:14px 16px;margin-bottom:14px;">
+        <tr><td style="padding:4px 0;font-size:13px;color:#991b1b;"><strong>Account Status:</strong> Suspended</td></tr>
+        ${reason ? `<tr><td style="padding:4px 0;font-size:13px;color:#991b1b;"><strong>Note:</strong> ${escapeHtml(reason)}</td></tr>` : ''}
+      </table>
+      <p style="margin:0;font-size:13px;color:#475569;">
+        While suspended, you will not be able to sign in, join rooms, make payments, or withdraw funds. If you believe this was a mistake, reply to this email to contact Monte Events support.
+      </p>
+    `,
+  });
+  return sendEmail({ to: email, toName: name || email, subject, html });
+}
+
+export async function sendAccountUnbannedEmail({ email, name, frontendUrl }) {
+  const subject = 'Good News: Your Monte Events Account Has Been Restored';
+  const html = renderMonteEmail({
+    subject,
+    heading: 'Your Monte Events Account Is Active Again!',
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;">
+        Hi ${escapeHtml(name || 'there')}, your Monte Events account has been restored by our admin team.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#ecfdf5;border-radius:12px;border:1px solid #a7f3d0;padding:14px 16px;margin-bottom:14px;">
+        <tr><td style="padding:4px 0;font-size:13px;color:#065f46;"><strong>Account Status:</strong> Active ✓</td></tr>
+      </table>
+      <p style="margin:0;font-size:13px;color:#475569;">
+        You can now sign back in to Monte Events and resume managing your rooms, chats, and M-PESA payments.
+      </p>
+    `,
+    ctaLabel: 'Open Monte Events',
+    ctaUrl: frontendUrl || 'https://monte-gg.github.io/monte-events',
+  });
+  return sendEmail({ to: email, toName: name || email, subject, html });
+}

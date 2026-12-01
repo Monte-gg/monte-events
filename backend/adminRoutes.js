@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
-import { sendAdminOtpEmail } from './mailer.js';
+import {
+  sendAccountBannedEmail,
+  sendAccountUnbannedEmail,
+  sendAdminOtpEmail,
+} from './mailer.js';
 import {
   getProwlpayB2cTopupStatus,
   getProwlpayDirectStkStatus,
@@ -775,9 +779,30 @@ export function registerAdminRoutes(app, deps) {
 
       const { data: existing } = await supabase
         .from('profiles')
-        .select('id, email, is_banned')
+        .select('id, name, email, is_banned')
         .eq('id', userId)
         .maybeSingle();
+
+      let targetEmail = String(existing?.email || '').trim();
+      let targetName = String(existing?.name || '').trim();
+      if (!targetEmail || !targetName) {
+        try {
+          const { data: authData } = await supabase.auth.admin.getUserById(userId);
+          if (authData?.user) {
+            if (!targetEmail) targetEmail = String(authData.user.email || '').trim();
+            if (!targetName) {
+              targetName = String(
+                authData.user.user_metadata?.full_name ||
+                  authData.user.user_metadata?.name ||
+                  targetEmail.split('@')[0] ||
+                  'Member'
+              ).trim();
+            }
+          }
+        } catch {
+          // ignore lookup failure
+        }
+      }
 
       const nextBanned =
         typeof req.body?.banned === 'boolean' ? req.body.banned : !Boolean(existing?.is_banned);
@@ -787,7 +812,8 @@ export function registerAdminRoutes(app, deps) {
       } else {
         await supabase.from('profiles').upsert({
           id: userId,
-          name: 'Suspended User',
+          name: targetName || 'Suspended User',
+          email: targetEmail || null,
           username: `user_${userId.slice(0, 6)}`,
           is_banned: nextBanned,
         });
@@ -802,14 +828,35 @@ export function registerAdminRoutes(app, deps) {
         console.warn('[admin] Supabase auth ban_duration warning:', authBanErr?.message);
       }
 
+      // Send Brevo notification email to the user on ban or unban
+      let emailSent = false;
+      if (targetEmail) {
+        const mailRes = nextBanned
+          ? await sendAccountBannedEmail({
+              email: targetEmail,
+              name: targetName,
+              reason: String(req.body?.reason || '').trim(),
+            })
+          : await sendAccountUnbannedEmail({
+              email: targetEmail,
+              name: targetName,
+              frontendUrl:
+                (process.env.FRONTEND_URL || 'https://monte-gg.github.io/monte-events').replace(
+                  /\/+$/,
+                  ''
+                ),
+            });
+        emailSent = Boolean(mailRes?.sent);
+      }
+
       await logAdminAction(
         req.user.email,
         nextBanned ? 'ban_user' : 'unban_user',
         userId,
-        { email: existing?.email || '', isBanned: nextBanned }
+        { email: targetEmail, isBanned: nextBanned, emailSent }
       );
 
-      return res.json({ success: true, userId, isBanned: nextBanned });
+      return res.json({ success: true, userId, isBanned: nextBanned, emailSent });
     } catch (err) {
       console.error('POST /api/admin/users/:userId/ban failed:', err);
       return res.status(500).json({ success: false, error: err.message });
