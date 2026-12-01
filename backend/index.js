@@ -2649,7 +2649,7 @@ function safeHashEqual(hexA, hexB) {
   }
 }
 
-async function calculateVerifiedAvailableBalance(eventId) {
+async function calculateVerifiedAvailableBalance(eventId, loadedEvent = null) {
   const [{ data: paidRows, error: payErr }, { data: payoutRows, error: outErr }] =
     await Promise.all([
       supabase
@@ -2667,12 +2667,17 @@ async function calculateVerifiedAvailableBalance(eventId) {
   if (payErr) throw payErr;
   if (outErr) throw outErr;
 
-  const verifiedCollected = (paidRows || [])
+  const paymentsTotal = (paidRows || [])
     .filter((p) => {
       const purpose = String(p.payment_purpose || 'guest_ticket').toLowerCase();
       return purpose === 'guest_ticket';
     })
     .reduce((sum, p) => sum + Math.round(Number(p.amount || 0)), 0);
+
+  // Include server-credited wallet_balance (only incremented by ProwlPay verification)
+  // in case a room's verified payment was credited to rooms.wallet_balance without a payments row
+  const serverWalletBalance = Math.round(Number(loadedEvent?.wallet_balance || 0));
+  const verifiedCollected = Math.max(paymentsTotal, serverWalletBalance);
 
   const alreadyDisbursedOrPending = (payoutRows || []).reduce(
     (sum, p) => sum + Math.round(Number(p.amount || 0)),
@@ -2737,7 +2742,7 @@ app.post(
       }
 
       const maxPayoutKes = Number(platformSettings.max_payout_kes || MAX_WITHDRAWAL_KES);
-      const { available } = await calculateVerifiedAvailableBalance(eventId);
+      const { available } = await calculateVerifiedAvailableBalance(eventId, event);
       if (available <= 0) {
         return res.status(400).json({
           success: false,
@@ -2973,8 +2978,8 @@ app.post('/api/events/:eventId/withdraw', requireAuth, payoutLimiter, async (req
       supabase.from('events').update({ host_mpesa_phone: normalizedPhone }).eq('id', eventId),
     ]);
 
-    // Authoritative server-side balance calculation directly from verified payments minus payouts
-    const { available } = await calculateVerifiedAvailableBalance(eventId);
+    // Authoritative server-side balance calculation directly from verified payments / wallet_balance minus payouts
+    const { available } = await calculateVerifiedAvailableBalance(eventId, event);
 
     if (available <= 0) {
       return res.status(400).json({
