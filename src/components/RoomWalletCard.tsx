@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
-  Lock,
   Phone,
   ShieldCheck,
   Wallet,
@@ -106,10 +105,6 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
       ? Math.round((paidGuestsCount / totalGuestsCount) * 100)
       : 0;
 
-  const allGuestsPaid =
-    (totalGuestsCount > 0 && paidGuestsCount >= totalGuestsCount) ||
-    (targetAmount > 0 && displayWalletBalance >= targetAmount);
-
   const hasActivePayout = payouts.some(
     (p) =>
       p.status === 'PENDING' ||
@@ -117,7 +112,7 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
       p.status === 'SUBMITTED'
   );
   const canWithdraw =
-    isHost && allGuestsPaid && available > 0 && !withdrawing && !hasActivePayout;
+    isHost && available > 0 && !withdrawing && !hasActivePayout;
 
   const startPollingPayout = (payoutId: string, accessToken: string) => {
     clearPoll();
@@ -388,16 +383,18 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Sending to M-PESA…
                 </>
-              ) : !allGuestsPaid ? (
-                <>
-                  <Lock className="h-4 w-4" />
-                  Unlocks when all guests have paid ({paidGuestsCount}/{totalGuestsCount} paid)
-                </>
               ) : available <= 0 ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  Fully Withdrawn
-                </>
+                walletWithdrawn > 0 ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    Fully Withdrawn
+                  </>
+                ) : (
+                  <>
+                    <Wallet className="h-4 w-4" />
+                    No funds to withdraw yet
+                  </>
+                )
               ) : (
                 <>
                   <ArrowDownToLine className="h-4 w-4" />

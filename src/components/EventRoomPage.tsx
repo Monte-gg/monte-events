@@ -336,10 +336,8 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
     () =>
       normalizedGuests.length > 0
         ? Math.round((paidGuests.length / normalizedGuests.length) * 100)
-        : isHost
-        ? 100
         : 0,
-    [paidGuests.length, normalizedGuests.length, isHost]
+    [paidGuests.length, normalizedGuests.length]
   );
 
   const collectedAmount = useMemo(

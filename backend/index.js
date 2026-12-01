@@ -2974,23 +2974,7 @@ app.post('/api/events/:eventId/withdraw', requireAuth, payoutLimiter, async (req
     ]);
 
     // Authoritative server-side balance calculation directly from verified payments minus payouts
-    const { verifiedCollected, available } = await calculateVerifiedAvailableBalance(eventId);
-
-    const paidCount = guests.filter(
-      (g) => Boolean(g.paid) || g.payment_status === 'confirmed'
-    ).length;
-    const totalGuests = guests.length;
-    const targetBudget = Number(event.total_budget || 0);
-    const allGuestsPaid =
-      (totalGuests > 0 && paidCount >= totalGuests) ||
-      (targetBudget > 0 && verifiedCollected >= targetBudget);
-
-    if (!allGuestsPaid) {
-      return res.status(400).json({
-        success: false,
-        error: `Withdrawal unlocks once all guests have paid (${paidCount}/${totalGuests} paid).`,
-      });
-    }
+    const { available } = await calculateVerifiedAvailableBalance(eventId);
 
     if (available <= 0) {
       return res.status(400).json({

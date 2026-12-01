@@ -1,6 +1,6 @@
 {
-  "version": "3.0.2",
+  "version": "3.0.3",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Added full WhatsApp, Open Graph, and X/Twitter link-preview meta tags with branded 1200x630 PNG preview card and 512x512 Apple touch icon."
+  "releaseNotes": "Hosts can now withdraw available Room Wallet funds anytime available > 0 (with 6-digit Email OTP & all security checks intact), and fixed the Guest Payment Confirmation progress bar showing 0 of 0 Paid (0%)."
 }
