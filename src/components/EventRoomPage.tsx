@@ -10,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   Film,
+  Flag,
   Image as ImageIcon,
   LogOut,
   MapPin,
@@ -47,6 +48,7 @@ import {
 import { formatDateShort, formatKES } from '../data/sampleData';
 import { motion } from 'motion/react';
 import { uploadFileToStorage } from '../lib/monteService';
+import { supabase } from '../lib/supabase';
 import { ThemeToggle } from './ThemeToggle';
 import { EventChatRoom } from './EventChatRoom';
 import { MpesaStkPayModal } from './MpesaStkPayModal';
@@ -163,6 +165,44 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
   const [stkPayModalOpen, setStkPayModalOpen] = useState(false);
   const [walletRefreshKey, setWalletRefreshKey] = useState(0);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('Scam / Fraudulent Event');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (reportSubmitting) return;
+    setReportSubmitting(true);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      const reporterId = userData?.user?.id;
+      if (!reporterId) {
+        onShowToast('Please sign in to report an event.');
+        setReportSubmitting(false);
+        return;
+      }
+      const { error } = await supabase.from('event_reports').insert({
+        event_id: event.id,
+        reporter_id: reporterId,
+        reason: reportReason,
+        details: reportDetails.trim() || null,
+        status: 'open',
+      });
+      if (error) {
+        onShowToast(error.message || 'Could not submit report. Please try again.');
+        setReportSubmitting(false);
+        return;
+      }
+      setReportModalOpen(false);
+      setReportDetails('');
+      onShowToast('Event reported to Monte Admin for review.');
+    } catch {
+      onShowToast('Could not submit report right now.');
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
   const [leaveRefundPhone, setLeaveRefundPhone] = useState(
     (user.mpesaNumber && user.mpesaNumber !== 'Not linked' ? user.mpesaNumber : '') ||
       user.phone ||
@@ -447,7 +487,7 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
           Back to Rooms
         </button>
         <div className="flex items-center gap-2">
-          {isHost && (
+          {isHost ? (
             <button
               type="button"
               onClick={() => setDeleteConfirmOpen(true)}
@@ -456,12 +496,107 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
               <Trash2 className="h-3.5 w-3.5" />
               Delete Room
             </button>
+          ) : (
+            user.memberSince !== 'Preview Mode' && (
+              <button
+                type="button"
+                onClick={() => setReportModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] hover:border-red-400/60 hover:text-red-600 dark:hover:text-red-400 px-3 py-2 text-xs font-bold text-[#0A1E5C]/70 dark:text-white/70 transition"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                Report Event
+              </button>
+            )
           )}
           <div className="hidden sm:block">
             <ThemeToggle />
           </div>
         </div>
       </div>
+
+      {/* Report Event Modal */}
+      {reportModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-4 opacity-100"
+            onClick={() => !reportSubmitting && setReportModalOpen(false)}
+          >
+            <form
+              onSubmit={(e) => void handleSubmitReport(e)}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl border border-[#D6E6FF] dark:border-[#2B7FFF]/35 bg-white dark:bg-[#0B1220] opacity-100 p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-500/15 text-red-600 dark:text-red-400">
+                    <Flag className="h-4 w-4" />
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#0A1E5C] dark:text-white">
+                    Report Event
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReportModalOpen(false)}
+                  className="rounded-full p-1 text-[#0A1E5C]/60 dark:text-white/60 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="text-xs text-[#0A1E5C]/70 dark:text-white/70">
+                Help keep Monte Events safe. Reports are reviewed confidentially by our admin team.
+              </p>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
+                  Reason
+                </label>
+                <select
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3.5 py-2.5 text-sm font-semibold text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
+                >
+                  <option value="Scam / Fraudulent Event">Scam / Fraudulent Event</option>
+                  <option value="Fake Payment Details">Fake Payment Details</option>
+                  <option value="Inappropriate or Offensive Content">Inappropriate or Offensive Content</option>
+                  <option value="Harassment or Abuse">Harassment or Abuse</option>
+                  <option value="Duplicate / Spam Event">Duplicate / Spam Event</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#0A1E5C]/70 dark:text-white/70 mb-1.5">
+                  Details (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  placeholder="Share any helpful context for our moderation team..."
+                  className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#13224A] px-3.5 py-2.5 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none resize-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={reportSubmitting}
+                  onClick={() => setReportModalOpen(false)}
+                  className="rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 px-4 py-2 text-xs font-bold text-[#0A1E5C] dark:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportSubmitting}
+                  className="rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 px-4 py-2 text-xs font-extrabold text-white shadow-sm"
+                >
+                  {reportSubmitting ? 'Submitting…' : 'Submit Report'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
 
       {/* Delete Room Confirmation Modal */}
       {deleteConfirmOpen && (

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
   Calendar,
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Images,
   MapPin,
+  Megaphone,
   MessageCircle,
   Play,
   Plus,
@@ -27,6 +28,7 @@ import {
 } from '../types';
 import { formatDateShort, formatKES } from '../data/sampleData';
 import { ApiStatus } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 import { ThemeToggle } from './ThemeToggle';
 import { DownloadAppCard } from './DownloadAppCard';
@@ -83,6 +85,29 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onSelectMedia,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [announcement, setAnnouncement] = useState<{
+    active: boolean;
+    text: string;
+  }>({ active: false, text: '' });
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void supabase
+      .from('platform_settings')
+      .select('announcement_text, announcement_active')
+      .eq('id', 1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!mounted || !data) return;
+        const text = String(data.announcement_text || '').trim();
+        const active = Boolean(data.announcement_active) && Boolean(text);
+        setAnnouncement({ active, text });
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const stats = useMemo(() => {
     const upcomingEvents = events.length;
@@ -136,6 +161,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-7 animate-slide-up">
+      {/* Live Platform Announcement Banner (controlled from Monte Admin) */}
+      {announcement.active && announcement.text && !announcementDismissed && (
+        <div className="flex items-start sm:items-center justify-between gap-3 rounded-2xl border border-[#2B7FFF]/40 bg-gradient-to-r from-[#0B2E8F] via-[#1A6BFF] to-[#2563EB] px-4 py-3 text-white shadow-monte">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15">
+              <Megaphone className="h-4 w-4 text-white" />
+            </span>
+            <p className="text-xs sm:text-sm font-bold leading-snug text-white">
+              {announcement.text}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAnnouncementDismissed(true)}
+            aria-label="Dismiss announcement"
+            className="shrink-0 rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white transition"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Top Bar */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>

@@ -33,6 +33,7 @@ import {
   validateKenyanPhone,
   validateStrongPassword,
 } from './validation.js';
+import { registerAdminRoutes } from './adminRoutes.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -140,6 +141,48 @@ async function requireAuth(req, res, next) {
       success: false,
       error: 'Authentication verification failed.',
     });
+  }
+}
+
+async function getPlatformSettings() {
+  const defaults = {
+    id: 1,
+    payouts_frozen: false,
+    announcement_text: '',
+    announcement_active: false,
+    direct_unlock_fee: 40,
+    max_payout_kes: 50000,
+  };
+  if (!supabase) return defaults;
+  try {
+    const { data, error } = await supabase
+      .from('platform_settings')
+      .select('*')
+      .eq('id', 1)
+      .maybeSingle();
+    if (error || !data) return defaults;
+    return {
+      ...defaults,
+      ...data,
+      direct_unlock_fee: Math.max(1, Math.round(Number(data.direct_unlock_fee ?? 40))),
+      max_payout_kes: Math.max(100, Math.round(Number(data.max_payout_kes ?? 50000))),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+async function isUserBanned(userId) {
+  if (!supabase || !userId) return false;
+  try {
+    const { data } = await supabase
+      .from('profiles')
+      .select('is_banned')
+      .eq('id', userId)
+      .maybeSingle();
+    return Boolean(data?.is_banned);
+  } catch {
+    return false;
   }
 }
 
@@ -1505,7 +1548,11 @@ app.post('/api/events/direct-unlock/initiate', requireAuth, stkLimiter, async (r
 
   try {
     const authUser = req.user;
-    const UNLOCK_FEE_KES = 40; // Always hardcoded server-side — never trust client amount
+    if (await isUserBanned(authUser.id)) {
+      return res.status(403).json({ success: false, error: 'Account suspended.' });
+    }
+    const platformSettings = await getPlatformSettings();
+    const UNLOCK_FEE_KES = Number(platformSettings.direct_unlock_fee || 40); // Always read server-side — never trust client amount
 
     const { phone, method, account, reference: accountReference, label } = req.body || {};
     const phoneCheck = validateKenyanPhone(phone, { requireSafaricom: true });
@@ -1546,10 +1593,10 @@ app.post('/api/events/direct-unlock/initiate', requireAuth, stkLimiter, async (r
     const shortId = Math.random().toString(36).substring(2, 8).toUpperCase();
     const reference = `MONTE-UNLOCK-${Date.now()}-${shortId}`;
 
-    // Trigger KES 40 M-PESA STK Push into ProwlPay B2C Wallet
+    // Trigger Direct Unlock M-PESA STK Push into ProwlPay B2C Wallet
     const topup = await initiateProwlpayB2cTopup({
       phone: normalizedPhone,
-      amount: 40,
+      amount: UNLOCK_FEE_KES,
     });
 
     const providerReference = topup.providerReference;
@@ -1557,9 +1604,9 @@ app.post('/api/events/direct-unlock/initiate', requireAuth, stkLimiter, async (r
     const memRecord = {
       user_id: authUser.id,
       phone: normalizedPhone,
-      amount: 40,
+      amount: UNLOCK_FEE_KES,
       service_fee: 0,
-      total_charged: 40,
+      total_charged: UNLOCK_FEE_KES,
       reference,
       provider: 'prowlpay_b2c_topup',
       provider_reference: providerReference,
@@ -1578,9 +1625,9 @@ app.post('/api/events/direct-unlock/initiate', requireAuth, stkLimiter, async (r
     try {
       const fullInsert = {
         user_id: authUser.id,
-        amount: 40,
+        amount: UNLOCK_FEE_KES,
         service_fee: 0,
-        total_charged: 40,
+        total_charged: UNLOCK_FEE_KES,
         phone: normalizedPhone,
         reference,
         provider: 'prowlpay_b2c_topup',
@@ -1872,6 +1919,12 @@ app.post('/api/payments/stk-push', requireAuth, stkLimiter, async (req, res) => 
   try {
     // Verified Supabase JWT user attached by requireAuth
     const authUser = req.user;
+    if (await isUserBanned(authUser.id)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Account suspended.',
+      });
+    }
 
     // Ignore any client-supplied amount — always fetch the real ticket price from Supabase on the server
     const { eventId, phone, customerName } = req.body || {};
@@ -2642,6 +2695,12 @@ app.post(
     if (!requireSupabase(res)) return;
     try {
       const authUser = req.user;
+      if (await isUserBanned(authUser.id)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Account suspended.',
+        });
+      }
       const { eventId } = req.params;
       if (!eventId || !UUID_RE.test(String(eventId))) {
         return res.status(400).json({
@@ -2650,11 +2709,20 @@ app.post(
         });
       }
 
-      const loaded = await loadEventForWallet(eventId);
+      const [loaded, platformSettings] = await Promise.all([
+        loadEventForWallet(eventId),
+        getPlatformSettings(),
+      ]);
       if (!loaded) {
         return res.status(404).json({ success: false, error: 'Event not found.' });
       }
       const { event } = loaded;
+      if (platformSettings.payouts_frozen || Boolean(event.payouts_frozen)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Withdrawals are temporarily paused by platform admin.',
+        });
+      }
       if (!isUserHostOfEvent(event, authUser)) {
         return res.status(403).json({
           success: false,
@@ -2668,6 +2736,7 @@ app.post(
         });
       }
 
+      const maxPayoutKes = Number(platformSettings.max_payout_kes || MAX_WITHDRAWAL_KES);
       const { available } = await calculateVerifiedAvailableBalance(eventId);
       if (available <= 0) {
         return res.status(400).json({
@@ -2675,10 +2744,10 @@ app.post(
           error: 'No verified Room Wallet balance is available to withdraw.',
         });
       }
-      if (available > MAX_WITHDRAWAL_KES) {
+      if (available > maxPayoutKes) {
         return res.status(400).json({
           success: false,
-          error: `Withdrawals above KES ${MAX_WITHDRAWAL_KES.toLocaleString('en-KE')} require manual support review for safety.`,
+          error: `Withdrawals above KES ${maxPayoutKes.toLocaleString('en-KE')} require manual support review for safety.`,
         });
       }
 
@@ -2779,13 +2848,28 @@ app.post('/api/events/:eventId/withdraw', requireAuth, payoutLimiter, async (req
 
   try {
     const authUser = req.user;
+    if (await isUserBanned(authUser.id)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Account suspended.',
+      });
+    }
 
-    const loaded = await loadEventForWallet(eventId);
+    const [loaded, platformSettings] = await Promise.all([
+      loadEventForWallet(eventId),
+      getPlatformSettings(),
+    ]);
     if (!loaded) {
       return res.status(404).json({ success: false, error: 'Event not found.' });
     }
 
     const { event, guests } = loaded;
+    if (platformSettings.payouts_frozen || Boolean(event.payouts_frozen)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Withdrawals are temporarily paused by platform admin.',
+      });
+    }
     if (!isUserHostOfEvent(event, authUser)) {
       return res.status(403).json({
         success: false,
@@ -2915,10 +2999,11 @@ app.post('/api/events/:eventId/withdraw', requireAuth, payoutLimiter, async (req
       });
     }
 
-    if (available > MAX_WITHDRAWAL_KES) {
+    const maxPayoutKes = Number(platformSettings.max_payout_kes || MAX_WITHDRAWAL_KES);
+    if (available > maxPayoutKes) {
       return res.status(400).json({
         success: false,
-        error: `Safety cap: single automated withdrawals cannot exceed KES ${MAX_WITHDRAWAL_KES.toLocaleString('en-KE')}.`,
+        error: `Safety cap: single automated withdrawals cannot exceed KES ${maxPayoutKes.toLocaleString('en-KE')}.`,
       });
     }
 
@@ -3071,6 +3156,18 @@ app.get('/api/payouts/:payoutId/status', requireAuth, async (req, res) => {
       error: err.message || 'Failed to check payout status.',
     });
   }
+});
+
+// Mount protected /api/admin/* platform control routes
+registerAdminRoutes(app, {
+  supabase,
+  requireSupabase,
+  requireAuth,
+  getPlatformSettings,
+  syncInFlightPayoutRow,
+  confirmAttendeePayment,
+  incrementEventWalletField,
+  listAllAuthUsers,
 });
 
 app.listen(PORT, '0.0.0.0', () => {

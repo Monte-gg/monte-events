@@ -366,3 +366,28 @@ export async function sendWithdrawalOtpEmail({
   });
   return sendEmail({ to: email, toName: hostName || email, subject, html });
 }
+
+export async function sendAdminOtpEmail({ email, adminName, otpCode, actionLabel }) {
+  const subject = `Monte Admin Security Code: ${otpCode}`;
+  const html = renderMonteEmail({
+    subject,
+    heading: 'Monte Admin Action Verification',
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;">
+        Hi ${escapeHtml(adminName || 'Admin')}, use the 6-digit security code below to authorize a sensitive Monte Admin action${actionLabel ? ` (<strong>${escapeHtml(actionLabel)}</strong>)` : ''}.
+      </p>
+      <div style="margin:18px 0;padding:18px;border-radius:14px;background-color:#f0f6ff;border:1px solid #bfdbfe;text-align:center;">
+        <div style="font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#1e3a8a;margin-bottom:6px;">
+          Admin 6-Digit OTP
+        </div>
+        <div style="font-size:32px;font-weight:900;letter-spacing:8px;color:#0b2e8f;font-family:monospace;">
+          ${escapeHtml(String(otpCode))}
+        </div>
+        <div style="font-size:12px;color:#475569;margin-top:8px;">
+          Expires in 10 minutes · Never share this code with anyone
+        </div>
+      </div>
+    `,
+  });
+  return sendEmail({ to: email, toName: adminName || email, subject, html });
+}

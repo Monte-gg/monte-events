@@ -119,3 +119,67 @@ CREATE POLICY "Users can read own payments"
   FOR SELECT
   TO authenticated
   USING (auth.uid()::text = user_id::text);
+
+-- 10. Platform Settings (single-row global config controlled by Monte Admin)
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  payouts_frozen BOOLEAN NOT NULL DEFAULT FALSE,
+  announcement_text TEXT NOT NULL DEFAULT '',
+  announcement_active BOOLEAN NOT NULL DEFAULT FALSE,
+  direct_unlock_fee INTEGER NOT NULL DEFAULT 40,
+  max_payout_kes INTEGER NOT NULL DEFAULT 50000,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO public.platform_settings (id)
+VALUES (1)
+ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public can read platform_settings" ON public.platform_settings;
+CREATE POLICY "Public can read platform_settings"
+  ON public.platform_settings
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+-- 11. Guest Event Reports (submitted from Event Room, reviewed in Monte Admin)
+CREATE TABLE IF NOT EXISTS public.event_reports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id UUID NOT NULL,
+  reporter_id UUID NOT NULL,
+  reason TEXT NOT NULL,
+  details TEXT,
+  status TEXT NOT NULL DEFAULT 'open', -- 'open' | 'dismissed' | 'resolved'
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_event_reports_event_id ON public.event_reports (event_id);
+CREATE INDEX IF NOT EXISTS idx_event_reports_status ON public.event_reports (status);
+
+ALTER TABLE public.event_reports ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Authenticated users can submit event reports" ON public.event_reports;
+CREATE POLICY "Authenticated users can submit event reports"
+  ON public.event_reports
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid()::text = reporter_id::text);
+
+-- 12. Admin Audit Logs (service role only — zero public/authenticated policies)
+CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  admin_email TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_id TEXT,
+  metadata JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at ON public.admin_audit_logs (created_at DESC);
+
+ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- 13. Per-room payout freeze & user ban columns
+ALTER TABLE IF EXISTS public.events ADD COLUMN IF NOT EXISTS payouts_frozen BOOLEAN DEFAULT FALSE;
+ALTER TABLE IF EXISTS public.rooms ADD COLUMN IF NOT EXISTS payouts_frozen BOOLEAN DEFAULT FALSE;
+ALTER TABLE IF EXISTS public.profiles ADD COLUMN IF NOT EXISTS is_banned BOOLEAN DEFAULT FALSE;

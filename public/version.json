@@ -1,6 +1,6 @@
 {
-  "version": "2.9.2",
+  "version": "3.0.0",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Pinned the desktop sidebar footer (Refresh & Sync, Theme toggle, and Profile card) with a scrollable nav list so it never clips or hides on laptop screens."
+  "releaseNotes": "Added secure Monte Admin API (/api/admin/*), Supabase admin & reporting tables, live Home Announcement Banner, and Event Room 'Report Event' button."
 }
