@@ -137,20 +137,20 @@ export const AppShell: React.FC<AppShellProps> = ({
       }`}
     >
       {/* Desktop Left Sidebar (>= 768px) */}
-      <aside className="hidden md:flex md:flex-col md:w-60 lg:w-64 xl:w-72 md:fixed md:inset-y-0 md:left-0 z-30 border-r border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white dark:bg-[#0B1A3A] px-4 py-5 transition-colors duration-300">
+      <aside className="hidden md:flex md:flex-col md:w-60 lg:w-64 xl:w-72 md:fixed md:inset-y-0 md:left-0 h-[100dvh] overflow-hidden z-30 border-r border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white dark:bg-[#0B1A3A] px-3.5 py-3.5 transition-colors duration-300">
         <div
           onClick={() => onNavigate('dashboard')}
-          className="cursor-pointer flex items-center justify-center pb-5 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/15"
+          className="shrink-0 cursor-pointer flex items-center justify-center pb-3 border-b border-[#D6E6FF] dark:border-[#2B7FFF]/15"
         >
           <MonteLogo size="sm" layout="horizontal" />
         </div>
 
-        <nav className="mt-5 flex-1 space-y-1.5">
+        <nav className="mt-3 flex-1 min-h-0 overflow-y-auto space-y-1 pr-0.5">
           {canGoBack && onGoBack && (
             <button
               type="button"
               onClick={onGoBack}
-              className="mb-2 w-full flex items-center gap-2.5 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] hover:border-[#1A6BFF] px-3.5 py-2.5 text-xs font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] transition active:scale-95"
+              className="mb-1.5 w-full flex items-center gap-2.5 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF] dark:bg-[#13224A] hover:border-[#1A6BFF] px-3 py-2 text-xs font-extrabold text-[#1A6BFF] dark:text-[#2B7FFF] transition active:scale-95"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" />
               <span className="truncate">
@@ -166,14 +166,14 @@ export const AppShell: React.FC<AppShellProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`relative w-full flex items-center justify-between rounded-2xl px-4 py-3 text-sm font-bold transition-all duration-150 ${
+                className={`relative w-full flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold transition-all duration-150 ${
                   active
                     ? 'bg-[#1A6BFF] text-white shadow-monte'
                     : 'text-[#0A1E5C]/80 dark:text-white/80 hover:bg-[#F0F6FF] dark:hover:bg-[#13224A] hover:text-[#1A6BFF] dark:hover:text-[#2B7FFF]'
                 }`}
               >
                 <span className="relative z-10 flex items-center gap-3">
-                  <Icon className="h-5 w-5 shrink-0" />
+                  <Icon className="h-[18px] w-[18px] shrink-0" />
                   <span>{item.label}</span>
                 </span>
                 {item.badge && item.badge > 0 ? (
@@ -192,14 +192,14 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </nav>
 
-        {/* Sidebar Refresh + Theme Toggle + Mini Profile */}
-        <div className="mt-auto pt-4 border-t border-[#D6E6FF] dark:border-[#2B7FFF]/15 space-y-3">
+        {/* Sidebar Refresh + Theme Toggle + Mini Profile — always pinned & visible */}
+        <div className="shrink-0 mt-2 pt-3 border-t border-[#D6E6FF] dark:border-[#2B7FFF]/15 space-y-2">
           {onRefresh && (
             <button
               type="button"
               onClick={() => void onRefresh()}
               disabled={isRefreshing}
-              className="w-full flex items-center justify-center gap-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-[#F0F6FF]/90 dark:bg-[#13224A] hover:border-[#1A6BFF] px-3 py-2 text-xs font-extrabold text-[#0A1E5C] dark:text-white transition active:scale-95 disabled:opacity-70"
+              className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-[#F0F6FF]/90 dark:bg-[#13224A] hover:border-[#1A6BFF] px-3 py-1.5 text-xs font-extrabold text-[#0A1E5C] dark:text-white transition active:scale-95 disabled:opacity-70"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 text-[#1A6BFF] dark:text-[#2B7FFF] ${

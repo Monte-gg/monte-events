@@ -1,6 +1,6 @@
 {
-  "version": "2.9.1",
+  "version": "2.9.2",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "UI polish: made segmented tab highlight pills snappy and pixel-aligned directly on active buttons across My Rooms, Chats, Media Vault, Profile, Event Room, and Members, and added scrollbar-gutter: stable to eliminate horizontal layout shift."
+  "releaseNotes": "Pinned the desktop sidebar footer (Refresh & Sync, Theme toggle, and Profile card) with a scrollable nav list so it never clips or hides on laptop screens."
 }
