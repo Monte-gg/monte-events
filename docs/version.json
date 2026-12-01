@@ -1,6 +1,6 @@
 {
-  "version": "3.0.0",
+  "version": "3.0.1",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Added secure Monte Admin API (/api/admin/*), Supabase admin & reporting tables, live Home Announcement Banner, and Event Room 'Report Event' button."
+  "releaseNotes": "Full account suspension lockout: banned users are immediately signed out, blocked from logging back in via Supabase Auth, and shown an Account Suspended screen until restored by an admin."
 }

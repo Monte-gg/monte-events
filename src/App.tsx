@@ -217,6 +217,7 @@ function MonteAppContent() {
     open: boolean;
     userId: string;
   }>({ open: false, userId: '' });
+  const [accountSuspendedOpen, setAccountSuspendedOpen] = useState(false);
   const [authModal, setAuthModal] = useState<{
     open: boolean;
     mode: 'login' | 'signup';
@@ -415,6 +416,28 @@ function MonteAppContent() {
           window.sessionStorage.setItem(promptKey, '1');
           setCompleteProfileModal({ open: true, isNewAccount: true });
         }
+      }
+
+      // Full account lockout check: if admin banned this user, sign out immediately & show Suspended screen
+      try {
+        const { data: banRow } = await supabase
+          .from('profiles')
+          .select('is_banned')
+          .eq('id', uid)
+          .maybeSingle();
+        if (banRow?.is_banned) {
+          await signOutSupabase();
+          if (mounted) {
+            setSupabaseUserId(null);
+            setIsAuthenticated(false);
+            setIsGuestMode(false);
+            setGooglePasswordGate(null);
+            setAccountSuspendedOpen(true);
+          }
+          return;
+        }
+      } catch {
+        // ignore if profiles.is_banned column not added yet
       }
 
       const dbProfile = await fetchProfileFromSupabase(uid);
@@ -2057,6 +2080,37 @@ function MonteAppContent() {
     };
   }, [showToast]);
 
+  // Realtime lockout listener: if an admin bans this user while they are signed in, sign them out immediately
+  useEffect(() => {
+    if (!supabaseUserId || isGuestMode) return;
+    const banChannel = supabase
+      .channel(`monte-ban-watch-${supabaseUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${supabaseUserId}`,
+        },
+        (payload) => {
+          const row = payload.new as { is_banned?: boolean } | null;
+          if (row?.is_banned) {
+            void signOutSupabase();
+            setSupabaseUserId(null);
+            setIsAuthenticated(false);
+            setIsGuestMode(false);
+            setGooglePasswordGate(null);
+            setAccountSuspendedOpen(true);
+          }
+        }
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(banChannel);
+    };
+  }, [supabaseUserId, isGuestMode]);
+
   // Handle ?room=<id> or ?join=<code> invite links when signed in and rooms are loaded
   useEffect(() => {
     if (!isAuthenticated || isGuestMode || events.length === 0) return;
@@ -3060,6 +3114,32 @@ function MonteAppContent() {
                 Remind Me Later
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Account Suspended Lockout Modal */}
+      {accountSuspendedOpen && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/95 backdrop-blur-md p-4 opacity-100">
+          <div className="w-full max-w-md rounded-3xl border border-red-500/40 bg-white dark:bg-[#0B1220] p-6 sm:p-7 text-center shadow-2xl space-y-4">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/15 text-red-600 dark:text-red-400 text-2xl font-black">
+              ⛔
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-extrabold text-[#0A1E5C] dark:text-white">
+                Account Suspended
+              </h2>
+              <p className="text-xs sm:text-sm text-[#0A1E5C]/70 dark:text-white/70 leading-relaxed">
+                Your Monte Events account has been suspended by a platform administrator. You have been signed out and cannot access rooms, chats, or payments until your account is restored.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAccountSuspendedOpen(false)}
+              className="w-full rounded-2xl bg-[#1A6BFF] hover:bg-[#2B7FFF] py-3 text-sm font-extrabold text-white shadow-monte transition active:scale-95"
+            >
+              Return to Sign In
+            </button>
           </div>
         </div>
       )}

@@ -204,7 +204,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       } else {
         const { data, error } = await signInWithEmail(email.trim(), password);
         if (error) {
-          setAuthError(error.message);
+          const msg = error.message || '';
+          setAuthError(
+            /banned/i.test(msg)
+              ? 'Your Monte Events account has been suspended by an administrator.'
+              : msg
+          );
           return;
         }
         if (data.user) {

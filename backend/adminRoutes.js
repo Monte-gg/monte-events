@@ -793,6 +793,15 @@ export function registerAdminRoutes(app, deps) {
         });
       }
 
+      // Enforce full Supabase Auth login lockout on ban (and cleanly restore on unban)
+      try {
+        await supabase.auth.admin.updateUserById(userId, {
+          ban_duration: nextBanned ? '876000h' : 'none',
+        });
+      } catch (authBanErr) {
+        console.warn('[admin] Supabase auth ban_duration warning:', authBanErr?.message);
+      }
+
       await logAdminAction(
         req.user.email,
         nextBanned ? 'ban_user' : 'unban_user',
