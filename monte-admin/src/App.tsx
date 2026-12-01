@@ -402,7 +402,7 @@ export default function App() {
             </div>
             <h1 className="text-2xl font-black tracking-tight text-white">Monte Admin</h1>
             <p className="text-xs text-white/65">
-              Authorized platform operators only (`ADMIN_EMAILS`).
+              Authorized platform operators only.
             </p>
           </div>
 
