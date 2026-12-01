@@ -1,6 +1,6 @@
 {
-  "version": "3.0.1",
+  "version": "3.0.2",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Full account suspension lockout: banned users are immediately signed out, blocked from logging back in via Supabase Auth, and shown an Account Suspended screen until restored by an admin."
+  "releaseNotes": "Added full WhatsApp, Open Graph, and X/Twitter link-preview meta tags with branded 1200x630 PNG preview card and 512x512 Apple touch icon."
 }
