@@ -53,7 +53,6 @@ import { MpesaStkPayModal } from './MpesaStkPayModal';
 import { RoomWalletCard } from './RoomWalletCard';
 import {
   SPRING_POP,
-  SPRING_SNAPPY,
   ScrollProgressBar,
 } from './MotionPrimitives';
 
@@ -823,20 +822,13 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
               key={t.id}
               type="button"
               onClick={() => onTabChange(t.id)}
-              className={`relative shrink-0 min-w-[92px] sm:min-w-0 flex-1 flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2.5 px-3 sm:px-2 text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors ${
+              className={`shrink-0 min-w-[92px] sm:min-w-0 flex-1 flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2.5 px-3 sm:px-2 text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors duration-150 ${
                 active
-                  ? 'text-white'
+                  ? 'bg-[#1A6BFF] text-white shadow-sm'
                   : 'text-[#0A1E5C]/70 dark:text-white/70 hover:bg-[#F0F6FF] dark:hover:bg-[#1A2D5E]'
               }`}
             >
-              {active && (
-                <motion.span
-                  layoutId="event-room-tab-pill"
-                  transition={SPRING_SNAPPY}
-                  className="absolute inset-0 rounded-xl bg-[#1A6BFF] shadow-sm"
-                />
-              )}
-              <span className="relative z-10 inline-flex items-center gap-1.5 sm:gap-2">
+              <span className="inline-flex items-center gap-1.5 sm:gap-2">
                 <Icon className="h-4 w-4 shrink-0" />
                 <span>{t.label}</span>
                 {'badge' in t && t.badge && t.badge > 0 ? (

@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { uploadFileToStorage } from '../lib/monteService';
 import { downloadMediaFile } from '../lib/downloadMedia';
 import { ThemeToggle } from './ThemeToggle';
-import { EASE_SKIPER, SPRING_POP, SPRING_SNAPPY } from './MotionPrimitives';
+import { EASE_SKIPER, SPRING_POP } from './MotionPrimitives';
 
 interface MediaVaultPageProps {
   events: MonteEvent[];
@@ -145,24 +145,15 @@ export const MediaVaultPage: React.FC<MediaVaultPageProps> = ({
                 key={k}
                 type="button"
                 onClick={() => setKindFilter(k)}
-                className={`relative inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-extrabold capitalize transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-extrabold capitalize transition-colors duration-150 ${
                   active
-                    ? 'text-white'
+                    ? 'bg-[#1A6BFF] text-white shadow-sm'
                     : 'text-[#0A1E5C]/75 dark:text-white/75 hover:text-[#1A6BFF] dark:hover:text-[#2B7FFF]'
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="media-filter-pill"
-                    transition={SPRING_SNAPPY}
-                    className="absolute inset-0 rounded-full bg-[#1A6BFF] shadow-sm"
-                  />
-                )}
-                <span className="relative z-10 inline-flex items-center gap-1.5">
-                  {k === 'photo' && <ImageIcon className="h-3.5 w-3.5" />}
-                  {k === 'video' && <Film className="h-3.5 w-3.5" />}
-                  {k === 'all' ? 'All Media' : `${k}s`}
-                </span>
+                {k === 'photo' && <ImageIcon className="h-3.5 w-3.5" />}
+                {k === 'video' && <Film className="h-3.5 w-3.5" />}
+                {k === 'all' ? 'All Media' : `${k}s`}
               </button>
             );
           })}

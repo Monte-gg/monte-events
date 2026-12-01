@@ -97,20 +97,13 @@ export const MyRoomsPage: React.FC<MyRoomsPageProps> = ({
                 key={t}
                 type="button"
                 onClick={() => setTypeFilter(t)}
-                className={`relative rounded-full px-3.5 py-1.5 text-xs font-extrabold transition-colors ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition-colors duration-150 ${
                   active
-                    ? 'text-white'
-                    : 'bg-white dark:bg-[#13224A] border border-[#D6E6FF] dark:border-[#2B7FFF]/25 text-[#0A1E5C]/75 dark:text-white/75'
+                    ? 'bg-[#1A6BFF] text-white border border-[#1A6BFF] shadow-sm'
+                    : 'bg-white dark:bg-[#13224A] border border-[#D6E6FF] dark:border-[#2B7FFF]/25 text-[#0A1E5C]/75 dark:text-white/75 hover:border-[#1A6BFF]'
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="my-rooms-type-pill"
-                    transition={SPRING_SNAPPY}
-                    className="absolute inset-0 rounded-full bg-[#1A6BFF]"
-                  />
-                )}
-                <span className="relative z-10">{t}</span>
+                {t}
               </button>
             );
           })}

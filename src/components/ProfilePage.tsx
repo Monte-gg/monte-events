@@ -30,7 +30,6 @@ import {
 import { EVENT_TYPES, formatDateShort, formatKES } from '../data/sampleData';
 import { uploadFileToStorage } from '../lib/monteService';
 import { validateEmailStrict, validateKenyanPhone } from '../lib/validation';
-import { motion } from 'motion/react';
 import { MonteLogo } from './MonteLogo';
 import { ThemeToggle } from './ThemeToggle';
 import { DownloadAppCard } from './DownloadAppCard';
@@ -38,7 +37,6 @@ import { AppUpdateCard } from './AppUpdateCard';
 import { AppUpdateInfo } from '../lib/appVersion';
 import { ApiStatus } from '../lib/api';
 import { NotificationPermissionState } from '../lib/notifications';
-import { SPRING_SNAPPY } from './MotionPrimitives';
 
 interface ProfilePageProps {
   user: UserProfile;
@@ -380,20 +378,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`relative flex w-full items-center justify-center rounded-xl px-2 py-2.5 text-center text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors ${
+              className={`flex w-full items-center justify-center rounded-xl px-2 py-2.5 text-center text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors duration-150 ${
                 active
-                  ? 'text-white'
+                  ? 'bg-[#1A6BFF] text-white shadow-sm'
                   : 'text-[#0A1E5C]/70 dark:text-white/70 hover:bg-[#F0F6FF] dark:hover:bg-[#1A2D5E]'
               }`}
             >
-              {active && (
-                <motion.span
-                  layoutId="profile-tab-pill"
-                  transition={SPRING_SNAPPY}
-                  className="pointer-events-none absolute inset-0 rounded-xl bg-[#1A6BFF] shadow-sm"
-                />
-              )}
-              <span className="relative z-10 leading-none">{t.label}</span>
+              <span className="leading-none">{t.label}</span>
             </button>
           );
         })}

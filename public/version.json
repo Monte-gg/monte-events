@@ -1,6 +1,6 @@
 {
-  "version": "2.9.0",
+  "version": "2.9.1",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Security hardening release: added Helmet, strict CORS, API/STK/Payout rate limits, server-side ticket pricing, atomic withdrawal lock, KES 50,000 payout safety cap, and 6-digit Brevo Email OTP verification for Host M-PESA withdrawals."
+  "releaseNotes": "UI polish: made segmented tab highlight pills snappy and pixel-aligned directly on active buttons across My Rooms, Chats, Media Vault, Profile, Event Room, and Members, and added scrollbar-gutter: stable to eliminate horizontal layout shift."
 }

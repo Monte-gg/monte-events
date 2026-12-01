@@ -139,20 +139,13 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                 key={vibe}
                 type="button"
                 onClick={() => setVibeFilter(vibe)}
-                className={`relative rounded-full px-3.5 py-1.5 text-xs font-extrabold transition-colors ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition-colors duration-150 ${
                   active
-                    ? 'text-white'
+                    ? 'bg-[#1A6BFF] text-white border border-[#1A6BFF] shadow-sm'
                     : 'bg-white dark:bg-[#13224A] border border-[#D6E6FF] dark:border-[#2B7FFF]/25 text-[#0A1E5C]/75 dark:text-white/75 hover:border-[#1A6BFF]'
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="members-filter-pill"
-                    transition={SPRING_SNAPPY}
-                    className="absolute inset-0 rounded-full bg-[#1A6BFF] shadow-sm"
-                  />
-                )}
-                <span className="relative z-10">{vibe}</span>
+                {vibe}
               </button>
             );
           })}

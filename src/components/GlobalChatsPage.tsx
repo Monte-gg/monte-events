@@ -9,7 +9,6 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import {
   ChatMessage,
   DirectMessage,
@@ -21,7 +20,6 @@ import {
 } from '../types';
 import { EventChatRoom } from './EventChatRoom';
 import { ThemeToggle } from './ThemeToggle';
-import { SPRING_SNAPPY } from './MotionPrimitives';
 
 const QUICK_EMOJIS = ['🔥', '🎉', '🚗', '🏖️', '🎶', '🙌', '😂', '❤️', '👍', '📸'];
 
@@ -177,20 +175,13 @@ export const GlobalChatsPage: React.FC<GlobalChatsPageProps> = ({
                       onChangeChatSection(tab.id);
                       setMobileShowChat(false);
                     }}
-                    className={`relative rounded-xl py-1.5 text-xs font-extrabold transition-colors ${
+                    className={`rounded-xl py-1.5 text-xs font-extrabold transition-colors duration-150 ${
                       active
-                        ? 'text-white'
+                        ? 'bg-[#1A6BFF] text-white shadow-sm'
                         : 'text-[#0A1E5C]/70 dark:text-white/70 hover:text-[#1A6BFF]'
                     }`}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="chat-section-pill"
-                        transition={SPRING_SNAPPY}
-                        className="absolute inset-0 rounded-xl bg-[#1A6BFF] shadow-xs"
-                      />
-                    )}
-                    <span className="relative z-10">{tab.label}</span>
+                    {tab.label}
                   </button>
                 );
               })}
