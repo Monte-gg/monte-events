@@ -1,6 +1,6 @@
 {
-  "version": "3.0.3",
+  "version": "3.0.4",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Hosts can now withdraw available Room Wallet funds anytime available > 0 (with 6-digit Email OTP & all security checks intact), and fixed the Guest Payment Confirmation progress bar showing 0 of 0 Paid (0%)."
+  "releaseNotes": "Room Wallet Balance now displays the remaining withdrawable balance (dropping to KES 0 after withdrawal) with Total Collected shown underneath."
 }

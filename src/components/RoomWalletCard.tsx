@@ -295,12 +295,16 @@ export const RoomWalletCard: React.FC<RoomWalletCardProps> = ({
           <p className="text-[11px] font-bold uppercase tracking-wider text-blue-200/70">
             Wallet Balance
           </p>
-          <p className="mt-1 text-xl sm:text-2xl font-extrabold text-emerald-400">
-            {formatKES(displayWalletBalance)}
+          <p
+            className={`mt-1 text-xl sm:text-2xl font-extrabold ${
+              available > 0 ? 'text-emerald-400' : 'text-white/80'
+            }`}
+          >
+            {formatKES(available)}
           </p>
           {walletWithdrawn > 0 && (
             <p className="text-[10px] text-blue-200/75 mt-0.5">
-              Available: {formatKES(available)}
+              Total Collected: {formatKES(displayWalletBalance)}
             </p>
           )}
         </div>
