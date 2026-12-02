@@ -380,6 +380,9 @@ export async function fetchProfileFromSupabase(
 
 export async function createEventInSupabase(event: MonteEvent) {
   try {
+    const { data: authData } = await supabase.auth.getUser();
+    const authUser = authData?.user || null;
+
     const { error } = await supabase.from('events').upsert({
       id: event.id,
       name: event.name,
@@ -396,6 +399,10 @@ export async function createEventInSupabase(event: MonteEvent) {
       invite_code: event.inviteCode,
       budget_breakdown: event.budgetBreakdown,
       created_by: event.createdBy,
+      ...(authUser?.id ? { host_user_id: authUser.id } : {}),
+      ...(event.hostEmail || authUser?.email
+        ? { host_email: event.hostEmail || authUser?.email }
+        : {}),
     });
     if (error) return false;
 
@@ -411,9 +418,9 @@ export async function createEventInSupabase(event: MonteEvent) {
           initials: g.initials,
           avatar_color: g.avatarColor,
           amount: g.amount,
-          paid: g.paid,
+          paid: false,
           online: g.online,
-          paid_at: g.paidAt || null,
+          paid_at: null,
         }))
       );
     }
@@ -500,10 +507,14 @@ export async function addGuestInSupabase(eventId: string, guest: Guest) {
 
 export async function sendMessageInSupabase(msg: ChatMessage) {
   try {
+    const { data: authData } = await supabase.auth.getUser();
+    const senderId =
+      authData?.user?.id || (msg.senderId && msg.senderId !== 'me' ? msg.senderId : 'me');
+
     await supabase.from('event_messages').upsert({
       id: msg.id,
       event_id: msg.eventId,
-      sender_id: msg.senderId,
+      sender_id: senderId,
       sender_name: msg.senderName,
       sender_initials: msg.senderInitials,
       sender_color: msg.senderColor,
@@ -549,20 +560,40 @@ export async function updateMessagePinInSupabase(
 
 export async function uploadMediaInSupabase(items: MediaItem[]) {
   try {
-    await supabase.from('event_media').upsert(
-      items.map((m) => ({
-        id: m.id,
-        event_id: m.eventId,
-        event_name: m.eventName,
-        type: m.type,
-        url: m.url,
-        thumbnail: m.thumbnail,
-        title: m.title,
-        uploaded_by: m.uploadedBy,
-        uploaded_at: m.uploadedAt,
-        duration: m.duration || null,
-      }))
-    );
+    const { data: authData } = await supabase.auth.getUser();
+    const uploaderId = authData?.user?.id || null;
+
+    const rows = items.map((m) => ({
+      id: m.id,
+      event_id: m.eventId,
+      event_name: m.eventName,
+      type: m.type,
+      url: m.url,
+      thumbnail: m.thumbnail,
+      title: m.title,
+      uploaded_by: m.uploadedBy,
+      uploaded_at: m.uploadedAt,
+      duration: m.duration || null,
+      ...(uploaderId ? { user_id: uploaderId } : {}),
+    }));
+
+    const { error } = await supabase.from('event_media').upsert(rows);
+    if (error && /column .* does not exist/i.test(error.message || '')) {
+      await supabase.from('event_media').upsert(
+        items.map((m) => ({
+          id: m.id,
+          event_id: m.eventId,
+          event_name: m.eventName,
+          type: m.type,
+          url: m.url,
+          thumbnail: m.thumbnail,
+          title: m.title,
+          uploaded_by: m.uploadedBy,
+          uploaded_at: m.uploadedAt,
+          duration: m.duration || null,
+        }))
+      );
+    }
   } catch {
     // Graceful local-first fallback
   }
@@ -684,6 +715,10 @@ export async function createRoomDirectlyInSupabase(
   event: MonteEvent
 ): Promise<MonteEvent | null> {
   try {
+    const { data: authData } = await supabase.auth.getUser();
+    const authUser = authData?.user || null;
+    const resolvedHostEmail = event.hostEmail || authUser?.email || undefined;
+
     const basePayload = {
       name: event.name,
       type: event.type,
@@ -699,11 +734,12 @@ export async function createRoomDirectlyInSupabase(
       invite_code: event.inviteCode,
       budget_breakdown: event.budgetBreakdown,
       created_by: event.createdBy,
+      ...(resolvedHostEmail ? { host_email: resolvedHostEmail } : {}),
     };
 
     const fullPayload = {
       ...basePayload,
-      ...(event.hostEmail ? { host_email: event.hostEmail } : {}),
+      ...(authUser?.id ? { host_user_id: authUser.id } : {}),
       ...(event.mpesaType ? { mpesa_type: event.mpesaType } : {}),
       ...(event.mpesaNumber ? { mpesa_number: event.mpesaNumber } : {}),
       ...(event.mpesaAccount ? { mpesa_account: event.mpesaAccount } : {}),
@@ -753,7 +789,7 @@ export async function createRoomDirectlyInSupabase(
             initials: g.initials,
             avatar_color: g.avatarColor,
             amount: g.amount,
-            paid: g.paid,
+            paid: false,
             online: g.online,
           }))
         )
@@ -832,21 +868,40 @@ export async function joinRoomDirectlyInSupabase(
       (parts[0]?.[0] || 'G') + (parts[1]?.[0] || parts[0]?.[1] || '')
     ).toUpperCase();
 
-    const { data, error } = await supabase
+    const { data: authData } = await supabase.auth.getUser();
+    const authUser = authData?.user || null;
+    const resolvedEmail = (payload.email || authUser?.email || '').trim();
+
+    const baseGuestRow = {
+      room_id: roomId,
+      name: payload.name.trim(),
+      email: resolvedEmail,
+      phone: (payload.phone || '').trim(),
+      initials,
+      avatar_color: '#1A6BFF',
+      amount: Number(payload.amount || 0),
+      paid: false,
+      online: true,
+    };
+
+    let { data, error } = await supabase
       .from('guests')
       .insert({
-        room_id: roomId,
-        name: payload.name.trim(),
-        email: (payload.email || '').trim(),
-        phone: (payload.phone || '').trim(),
-        initials,
-        avatar_color: '#1A6BFF',
-        amount: Number(payload.amount || 0),
-        paid: false,
-        online: true,
+        ...baseGuestRow,
+        ...(authUser?.id ? { user_id: authUser.id } : {}),
       })
       .select()
       .single();
+
+    if (error && /column .* does not exist/i.test(error.message || '')) {
+      const retry = await supabase
+        .from('guests')
+        .insert(baseGuestRow)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error || !data) return null;
     return {

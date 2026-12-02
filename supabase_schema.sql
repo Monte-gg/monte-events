@@ -183,3 +183,979 @@ ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.events ADD COLUMN IF NOT EXISTS payouts_frozen BOOLEAN DEFAULT FALSE;
 ALTER TABLE IF EXISTS public.rooms ADD COLUMN IF NOT EXISTS payouts_frozen BOOLEAN DEFAULT FALSE;
 ALTER TABLE IF EXISTS public.profiles ADD COLUMN IF NOT EXISTS is_banned BOOLEAN DEFAULT FALSE;
+
+-- ============================================================================
+-- 14. Security Advisor Hardening (Idempotent)
+-- Fixes ALL "RLS Policy Always True" and handle_new_user() Security Advisor
+-- warnings without breaking frontend/backend flows.
+-- ============================================================================
+
+-- 14a. Add ownership columns where needed & backfill from profiles by email
+ALTER TABLE IF EXISTS public.rooms
+  ADD COLUMN IF NOT EXISTS host_user_id UUID,
+  ADD COLUMN IF NOT EXISTS host_email TEXT;
+
+ALTER TABLE IF EXISTS public.events
+  ADD COLUMN IF NOT EXISTS host_user_id UUID,
+  ADD COLUMN IF NOT EXISTS host_email TEXT;
+
+ALTER TABLE IF EXISTS public.guests
+  ADD COLUMN IF NOT EXISTS user_id UUID;
+
+ALTER TABLE IF EXISTS public.event_guests
+  ADD COLUMN IF NOT EXISTS user_id UUID;
+
+ALTER TABLE IF EXISTS public.media
+  ADD COLUMN IF NOT EXISTS user_id UUID;
+
+ALTER TABLE IF EXISTS public.event_media
+  ADD COLUMN IF NOT EXISTS user_id UUID;
+
+DO $$
+BEGIN
+  IF to_regclass('public.profiles') IS NOT NULL THEN
+    IF to_regclass('public.rooms') IS NOT NULL THEN
+      UPDATE public.rooms r
+      SET host_user_id = p.id
+      FROM public.profiles p
+      WHERE r.host_user_id IS NULL
+        AND r.host_email IS NOT NULL
+        AND lower(r.host_email) = lower(p.email);
+    END IF;
+
+    IF to_regclass('public.events') IS NOT NULL THEN
+      UPDATE public.events e
+      SET host_user_id = p.id
+      FROM public.profiles p
+      WHERE e.host_user_id IS NULL
+        AND e.host_email IS NOT NULL
+        AND lower(e.host_email) = lower(p.email);
+    END IF;
+
+    IF to_regclass('public.guests') IS NOT NULL THEN
+      UPDATE public.guests g
+      SET user_id = p.id
+      FROM public.profiles p
+      WHERE g.user_id IS NULL
+        AND g.email IS NOT NULL
+        AND g.email <> ''
+        AND lower(g.email) = lower(p.email);
+    END IF;
+
+    IF to_regclass('public.event_guests') IS NOT NULL THEN
+      UPDATE public.event_guests g
+      SET user_id = p.id
+      FROM public.profiles p
+      WHERE g.user_id IS NULL
+        AND g.email IS NOT NULL
+        AND g.email <> ''
+        AND lower(g.email) = lower(p.email);
+    END IF;
+  END IF;
+END $$;
+
+-- 14b. Drop ALL old permissive USING(true) / WITH CHECK(true) write policies
+--      (and any stale policies on payments/payouts) across all app tables
+DO $$
+DECLARE
+  pol RECORD;
+BEGIN
+  FOR pol IN
+    SELECT schemaname, tablename, policyname, cmd, qual, with_check
+    FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename IN (
+        'payments',
+        'payouts',
+        'events',
+        'rooms',
+        'profiles',
+        'guests',
+        'event_guests',
+        'expenses',
+        'media',
+        'event_media',
+        'messages',
+        'event_messages'
+      )
+  LOOP
+    -- Always wipe existing policies on payments & payouts so only strict SELECT policies remain
+    IF pol.tablename IN ('payments', 'payouts') THEN
+      EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I', pol.policyname, pol.schemaname, pol.tablename);
+    -- On all other tables, drop any permissive write policy (INSERT/UPDATE/DELETE/ALL with true)
+    ELSIF pol.cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL') AND (
+      lower(trim(coalesce(pol.qual, ''))) IN ('true', '(true)')
+      OR lower(trim(coalesce(pol.with_check, ''))) IN ('true', '(true)')
+    ) THEN
+      EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I', pol.policyname, pol.schemaname, pol.tablename);
+    END IF;
+  END LOOP;
+END $$;
+
+-- 14c. Protection triggers (search_path locked to public) preventing non-service-role
+--      clients from modifying privileged ban, payment, or wallet fields
+CREATE OR REPLACE FUNCTION public.protect_profile_admin_fields()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF coalesce(current_setting('request.jwt.claim.role', true), '') IN ('anon', 'authenticated') THEN
+    IF NEW.is_banned IS DISTINCT FROM OLD.is_banned THEN
+      RAISE EXCEPTION 'Only administrators can modify account ban status';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.protect_room_financial_fields()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF coalesce(current_setting('request.jwt.claim.role', true), '') IN ('anon', 'authenticated') THEN
+    IF NEW.wallet_balance IS DISTINCT FROM OLD.wallet_balance
+      OR NEW.wallet_withdrawn IS DISTINCT FROM OLD.wallet_withdrawn
+      OR NEW.payouts_frozen IS DISTINCT FROM OLD.payouts_frozen
+      OR NEW.direct_unlock_paid IS DISTINCT FROM OLD.direct_unlock_paid
+      OR NEW.direct_unlock_reference IS DISTINCT FROM OLD.direct_unlock_reference
+      OR NEW.prowlpay_channel_id IS DISTINCT FROM OLD.prowlpay_channel_id
+    THEN
+      RAISE EXCEPTION 'Only the server can modify wallet, payout, or freeze fields';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.protect_guest_payment_fields()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF coalesce(current_setting('request.jwt.claim.role', true), '') IN ('anon', 'authenticated') THEN
+    IF coalesce(NEW.paid, false) = true AND coalesce(OLD.paid, false) = false THEN
+      RAISE EXCEPTION 'Only verified server payments can mark a guest as paid';
+    END IF;
+    IF to_jsonb(NEW) ? 'payment_status' THEN
+      IF coalesce(to_jsonb(NEW) ->> 'payment_status', '') = 'confirmed'
+        AND coalesce(to_jsonb(OLD) ->> 'payment_status', '') <> 'confirmed'
+      THEN
+        RAISE EXCEPTION 'Only verified server payments can confirm guest payment status';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- 14d. Strict ownership-based RLS policies on every table (guarded by table existence)
+DO $$
+BEGIN
+  -- ---- public.payments (SELECT only for payer or host; ZERO client writes) ----
+  IF to_regclass('public.payments') IS NOT NULL THEN
+    ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Payers and hosts can read payments" ON public.payments';
+    IF to_regclass('public.rooms') IS NOT NULL AND to_regclass('public.events') IS NOT NULL THEN
+      EXECUTE $p$
+        CREATE POLICY "Payers and hosts can read payments"
+          ON public.payments
+          FOR SELECT
+          TO authenticated
+          USING (
+            auth.uid()::text = user_id::text
+            OR EXISTS (
+              SELECT 1 FROM public.rooms r
+              WHERE r.id::text = event_id::text
+                AND (
+                  (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                  OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+                )
+            )
+            OR EXISTS (
+              SELECT 1 FROM public.events e
+              WHERE e.id::text = event_id::text
+                AND (
+                  (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                  OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+                )
+            )
+          )
+      $p$;
+    ELSIF to_regclass('public.rooms') IS NOT NULL THEN
+      EXECUTE $p$
+        CREATE POLICY "Payers and hosts can read payments"
+          ON public.payments
+          FOR SELECT
+          TO authenticated
+          USING (
+            auth.uid()::text = user_id::text
+            OR EXISTS (
+              SELECT 1 FROM public.rooms r
+              WHERE r.id::text = event_id::text
+                AND (
+                  (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                  OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+                )
+            )
+          )
+      $p$;
+    ELSE
+      EXECUTE $p$
+        CREATE POLICY "Payers and hosts can read payments"
+          ON public.payments
+          FOR SELECT
+          TO authenticated
+          USING (auth.uid()::text = user_id::text)
+      $p$;
+    END IF;
+  END IF;
+
+  -- ---- public.payouts (SELECT only for event host; ZERO client writes) ----
+  IF to_regclass('public.payouts') IS NOT NULL THEN
+    ALTER TABLE public.payouts ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can read own payouts" ON public.payouts';
+    IF to_regclass('public.rooms') IS NOT NULL THEN
+      EXECUTE $p$
+        CREATE POLICY "Hosts can read own payouts"
+          ON public.payouts
+          FOR SELECT
+          TO authenticated
+          USING (
+            auth.uid()::text = host_user_id::text
+            OR EXISTS (
+              SELECT 1 FROM public.rooms r
+              WHERE r.id::text = event_id::text
+                AND (
+                  (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                  OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+                )
+            )
+          )
+      $p$;
+    ELSE
+      EXECUTE $p$
+        CREATE POLICY "Hosts can read own payouts"
+          ON public.payouts
+          FOR SELECT
+          TO authenticated
+          USING (auth.uid()::text = host_user_id::text)
+      $p$;
+    END IF;
+  END IF;
+
+  -- ---- public.profiles (authenticated SELECT; own INSERT/UPDATE; trigger locks is_banned) ----
+  IF to_regclass('public.profiles') IS NOT NULL THEN
+    ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can read profiles" ON public.profiles';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can read profiles"
+        ON public.profiles
+        FOR SELECT
+        TO authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles';
+    EXECUTE $p$
+      CREATE POLICY "Users can insert own profile"
+        ON public.profiles
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (
+          auth.uid()::text = id::text
+          AND coalesce(is_banned, false) = false
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles';
+    EXECUTE $p$
+      CREATE POLICY "Users can update own profile"
+        ON public.profiles
+        FOR UPDATE
+        TO authenticated
+        USING (auth.uid()::text = id::text)
+        WITH CHECK (auth.uid()::text = id::text)
+    $p$;
+
+    DROP TRIGGER IF EXISTS trg_protect_profile_admin_fields ON public.profiles;
+    CREATE TRIGGER trg_protect_profile_admin_fields
+      BEFORE UPDATE ON public.profiles
+      FOR EACH ROW
+      EXECUTE FUNCTION public.protect_profile_admin_fields();
+  END IF;
+
+  -- ---- public.rooms (public SELECT for invite previews; host-only writes; trigger locks wallet/freeze) ----
+  IF to_regclass('public.rooms') IS NOT NULL THEN
+    ALTER TABLE public.rooms ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Allow read rooms" ON public.rooms';
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can view rooms" ON public.rooms';
+    EXECUTE $p$
+      CREATE POLICY "Anyone can view rooms"
+        ON public.rooms
+        FOR SELECT
+        TO anon, authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can create own rooms" ON public.rooms';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can create own rooms"
+        ON public.rooms
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (
+          (
+            (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+            OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          )
+          AND coalesce(wallet_balance, 0) = 0
+          AND coalesce(wallet_withdrawn, 0) = 0
+          AND coalesce(payouts_frozen, false) = false
+          AND coalesce(direct_unlock_paid, false) = false
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can update own rooms" ON public.rooms';
+    EXECUTE $p$
+      CREATE POLICY "Hosts can update own rooms"
+        ON public.rooms
+        FOR UPDATE
+        TO authenticated
+        USING (
+          (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+          OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        )
+        WITH CHECK (
+          (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+          OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can delete own rooms" ON public.rooms';
+    EXECUTE $p$
+      CREATE POLICY "Hosts can delete own rooms"
+        ON public.rooms
+        FOR DELETE
+        TO authenticated
+        USING (
+          (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+          OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        )
+    $p$;
+
+    DROP TRIGGER IF EXISTS trg_protect_room_financial_fields ON public.rooms;
+    CREATE TRIGGER trg_protect_room_financial_fields
+      BEFORE UPDATE ON public.rooms
+      FOR EACH ROW
+      EXECUTE FUNCTION public.protect_room_financial_fields();
+  END IF;
+
+  -- ---- public.events (legacy mirror of rooms — same strict host ownership) ----
+  IF to_regclass('public.events') IS NOT NULL THEN
+    ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can view events" ON public.events';
+    EXECUTE $p$
+      CREATE POLICY "Anyone can view events"
+        ON public.events
+        FOR SELECT
+        TO anon, authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can create own events" ON public.events';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can create own events"
+        ON public.events
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (
+          (
+            (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+            OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          )
+          AND coalesce(wallet_balance, 0) = 0
+          AND coalesce(wallet_withdrawn, 0) = 0
+          AND coalesce(payouts_frozen, false) = false
+          AND coalesce(direct_unlock_paid, false) = false
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can update own events" ON public.events';
+    EXECUTE $p$
+      CREATE POLICY "Hosts can update own events"
+        ON public.events
+        FOR UPDATE
+        TO authenticated
+        USING (
+          (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+          OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        )
+        WITH CHECK (
+          (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+          OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can delete own events" ON public.events';
+    EXECUTE $p$
+      CREATE POLICY "Hosts can delete own events"
+        ON public.events
+        FOR DELETE
+        TO authenticated
+        USING (
+          (host_user_id IS NOT NULL AND auth.uid()::text = host_user_id::text)
+          OR (host_email IS NOT NULL AND lower(host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        )
+    $p$;
+
+    DROP TRIGGER IF EXISTS trg_protect_event_financial_fields ON public.events;
+    CREATE TRIGGER trg_protect_event_financial_fields
+      BEFORE UPDATE ON public.events
+      FOR EACH ROW
+      EXECUTE FUNCTION public.protect_room_financial_fields();
+  END IF;
+
+  -- ---- public.guests (authenticated/preview SELECT; self-join with paid=false; self/host delete; trigger blocks client paid=true) ----
+  IF to_regclass('public.guests') IS NOT NULL THEN
+    ALTER TABLE public.guests ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Allow read guests" ON public.guests';
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can view room guests" ON public.guests';
+    EXECUTE $p$
+      CREATE POLICY "Anyone can view room guests"
+        ON public.guests
+        FOR SELECT
+        TO anon, authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Users can join rooms as unpaid guest" ON public.guests';
+    EXECUTE $p$
+      CREATE POLICY "Users can join rooms as unpaid guest"
+        ON public.guests
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (
+          coalesce(paid, false) = false
+          AND coalesce(payment_status, 'pending') = 'pending'
+          AND (
+            (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+            OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+            OR EXISTS (
+              SELECT 1 FROM public.rooms r
+              WHERE r.id = room_id
+                AND (
+                  (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                  OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+                )
+            )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Guests or hosts can update non-payment fields" ON public.guests';
+    EXECUTE $p$
+      CREATE POLICY "Guests or hosts can update non-payment fields"
+        ON public.guests
+        FOR UPDATE
+        TO authenticated
+        USING (
+          (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+          OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          OR EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+        WITH CHECK (
+          (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+          OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          OR EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Guests or hosts can remove guest row" ON public.guests';
+    EXECUTE $p$
+      CREATE POLICY "Guests or hosts can remove guest row"
+        ON public.guests
+        FOR DELETE
+        TO authenticated
+        USING (
+          (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+          OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          OR EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    DROP TRIGGER IF EXISTS trg_protect_guest_payment_fields ON public.guests;
+    CREATE TRIGGER trg_protect_guest_payment_fields
+      BEFORE UPDATE ON public.guests
+      FOR EACH ROW
+      EXECUTE FUNCTION public.protect_guest_payment_fields();
+  END IF;
+
+  -- ---- public.event_guests (legacy mirror of guests) ----
+  IF to_regclass('public.event_guests') IS NOT NULL THEN
+    ALTER TABLE public.event_guests ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can view event guests" ON public.event_guests';
+    EXECUTE $p$
+      CREATE POLICY "Anyone can view event guests"
+        ON public.event_guests
+        FOR SELECT
+        TO anon, authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Users can join events as unpaid guest" ON public.event_guests';
+    EXECUTE $p$
+      CREATE POLICY "Users can join events as unpaid guest"
+        ON public.event_guests
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (
+          coalesce(paid, false) = false
+          AND (
+            (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+            OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+            OR EXISTS (
+              SELECT 1 FROM public.events e
+              WHERE e.id = event_id
+                AND (
+                  (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                  OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+                )
+            )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Guests or hosts can update event guest non-payment fields" ON public.event_guests';
+    EXECUTE $p$
+      CREATE POLICY "Guests or hosts can update event guest non-payment fields"
+        ON public.event_guests
+        FOR UPDATE
+        TO authenticated
+        USING (
+          (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+          OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          OR EXISTS (
+            SELECT 1 FROM public.events e
+            WHERE e.id = event_id
+              AND (
+                (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+        WITH CHECK (
+          (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+          OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          OR EXISTS (
+            SELECT 1 FROM public.events e
+            WHERE e.id = event_id
+              AND (
+                (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Guests or hosts can remove event guest row" ON public.event_guests';
+    EXECUTE $p$
+      CREATE POLICY "Guests or hosts can remove event guest row"
+        ON public.event_guests
+        FOR DELETE
+        TO authenticated
+        USING (
+          (user_id IS NOT NULL AND auth.uid()::text = user_id::text)
+          OR (email IS NOT NULL AND lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+          OR EXISTS (
+            SELECT 1 FROM public.events e
+            WHERE e.id = event_id
+              AND (
+                (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    DROP TRIGGER IF EXISTS trg_protect_event_guest_payment_fields ON public.event_guests;
+    CREATE TRIGGER trg_protect_event_guest_payment_fields
+      BEFORE UPDATE ON public.event_guests
+      FOR EACH ROW
+      EXECUTE FUNCTION public.protect_guest_payment_fields();
+  END IF;
+
+  -- ---- public.expenses (ONLY event host can INSERT/UPDATE/DELETE) ----
+  IF to_regclass('public.expenses') IS NOT NULL THEN
+    ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Allow read expenses" ON public.expenses';
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can view expenses" ON public.expenses';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can view expenses"
+        ON public.expenses
+        FOR SELECT
+        TO anon, authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can insert expenses" ON public.expenses';
+    EXECUTE $p$
+      CREATE POLICY "Hosts can insert expenses"
+        ON public.expenses
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (
+          EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can update expenses" ON public.expenses';
+    EXECUTE $p$
+      CREATE POLICY "Hosts can update expenses"
+        ON public.expenses
+        FOR UPDATE
+        TO authenticated
+        USING (
+          EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+        WITH CHECK (
+          EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Hosts can delete expenses" ON public.expenses';
+    EXECUTE $p$
+      CREATE POLICY "Hosts can delete expenses"
+        ON public.expenses
+        FOR DELETE
+        TO authenticated
+        USING (
+          EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+  END IF;
+
+  -- ---- public.messages (authenticated INSERT own sender_id; sender or host UPDATE/DELETE) ----
+  IF to_regclass('public.messages') IS NOT NULL THEN
+    ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Allow read messages" ON public.messages';
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can read messages" ON public.messages';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can read messages"
+        ON public.messages
+        FOR SELECT
+        TO authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can insert own messages" ON public.messages';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can insert own messages"
+        ON public.messages
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (auth.uid()::text = sender_id::text)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Senders or hosts can update messages" ON public.messages';
+    EXECUTE $p$
+      CREATE POLICY "Senders or hosts can update messages"
+        ON public.messages
+        FOR UPDATE
+        TO authenticated
+        USING (
+          auth.uid()::text = sender_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+        WITH CHECK (
+          auth.uid()::text = sender_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Senders or hosts can delete messages" ON public.messages';
+    EXECUTE $p$
+      CREATE POLICY "Senders or hosts can delete messages"
+        ON public.messages
+        FOR DELETE
+        TO authenticated
+        USING (
+          auth.uid()::text = sender_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+  END IF;
+
+  -- ---- public.event_messages (legacy mirror of messages) ----
+  IF to_regclass('public.event_messages') IS NOT NULL THEN
+    ALTER TABLE public.event_messages ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can read event messages" ON public.event_messages';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can read event messages"
+        ON public.event_messages
+        FOR SELECT
+        TO authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can insert own event messages" ON public.event_messages';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can insert own event messages"
+        ON public.event_messages
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (auth.uid()::text = sender_id::text)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Senders or hosts can update event messages" ON public.event_messages';
+    EXECUTE $p$
+      CREATE POLICY "Senders or hosts can update event messages"
+        ON public.event_messages
+        FOR UPDATE
+        TO authenticated
+        USING (
+          auth.uid()::text = sender_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.events e
+            WHERE e.id = event_id
+              AND (
+                (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+        WITH CHECK (
+          auth.uid()::text = sender_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.events e
+            WHERE e.id = event_id
+              AND (
+                (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Senders or hosts can delete event messages" ON public.event_messages';
+    EXECUTE $p$
+      CREATE POLICY "Senders or hosts can delete event messages"
+        ON public.event_messages
+        FOR DELETE
+        TO authenticated
+        USING (
+          auth.uid()::text = sender_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.events e
+            WHERE e.id = event_id
+              AND (
+                (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+  END IF;
+
+  -- ---- public.media (authenticated INSERT own user_id; uploader or host DELETE) ----
+  IF to_regclass('public.media') IS NOT NULL THEN
+    ALTER TABLE public.media ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Allow read media" ON public.media';
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can read media" ON public.media';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can read media"
+        ON public.media
+        FOR SELECT
+        TO authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can upload own media" ON public.media';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can upload own media"
+        ON public.media
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (auth.uid()::text = user_id::text)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Uploaders can update own media" ON public.media';
+    EXECUTE $p$
+      CREATE POLICY "Uploaders can update own media"
+        ON public.media
+        FOR UPDATE
+        TO authenticated
+        USING (auth.uid()::text = user_id::text)
+        WITH CHECK (auth.uid()::text = user_id::text)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Uploaders or hosts can delete media" ON public.media';
+    EXECUTE $p$
+      CREATE POLICY "Uploaders or hosts can delete media"
+        ON public.media
+        FOR DELETE
+        TO authenticated
+        USING (
+          auth.uid()::text = user_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.rooms r
+            WHERE r.id = room_id
+              AND (
+                (r.host_user_id IS NOT NULL AND auth.uid()::text = r.host_user_id::text)
+                OR (r.host_email IS NOT NULL AND lower(r.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+  END IF;
+
+  -- ---- public.event_media (legacy mirror of media) ----
+  IF to_regclass('public.event_media') IS NOT NULL THEN
+    ALTER TABLE public.event_media ENABLE ROW LEVEL SECURITY;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can read event media" ON public.event_media';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can read event media"
+        ON public.event_media
+        FOR SELECT
+        TO authenticated
+        USING (true)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can upload own event media" ON public.event_media';
+    EXECUTE $p$
+      CREATE POLICY "Authenticated users can upload own event media"
+        ON public.event_media
+        FOR INSERT
+        TO authenticated
+        WITH CHECK (auth.uid()::text = user_id::text)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Uploaders can update own event media" ON public.event_media';
+    EXECUTE $p$
+      CREATE POLICY "Uploaders can update own event media"
+        ON public.event_media
+        FOR UPDATE
+        TO authenticated
+        USING (auth.uid()::text = user_id::text)
+        WITH CHECK (auth.uid()::text = user_id::text)
+    $p$;
+
+    EXECUTE 'DROP POLICY IF EXISTS "Uploaders or hosts can delete event media" ON public.event_media';
+    EXECUTE $p$
+      CREATE POLICY "Uploaders or hosts can delete event media"
+        ON public.event_media
+        FOR DELETE
+        TO authenticated
+        USING (
+          auth.uid()::text = user_id::text
+          OR EXISTS (
+            SELECT 1 FROM public.events e
+            WHERE e.id = event_id
+              AND (
+                (e.host_user_id IS NOT NULL AND auth.uid()::text = e.host_user_id::text)
+                OR (e.host_email IS NOT NULL AND lower(e.host_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+              )
+          )
+        )
+    $p$;
+  END IF;
+END $$;
+
+-- 14e. Harden public.handle_new_user() (lock search_path & revoke direct client execution)
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'handle_new_user'
+  ) THEN
+    ALTER FUNCTION public.handle_new_user() SET search_path = public;
+    REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+  END IF;
+END $$;

@@ -2517,7 +2517,7 @@ function MonteAppContent() {
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       eventId,
-      senderId: 'me',
+      senderId: supabaseUserId || 'me',
       senderName: user.name,
       senderInitials: user.initials,
       senderColor: '#1A6BFF',

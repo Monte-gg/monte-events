@@ -1,6 +1,6 @@
 {
-  "version": "3.0.4",
+  "version": "3.0.5",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Room Wallet Balance now displays the remaining withdrawable balance (dropping to KES 0 after withdrawal) with Total Collected shown underneath."
+  "releaseNotes": "Supabase Security Advisor RLS hardening with strict ownership policies and aligned room, guest, chat, and media writes."
 }
