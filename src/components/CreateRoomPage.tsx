@@ -10,10 +10,12 @@ import {
   Clock,
   Copy,
   Crosshair,
+  Globe,
   Image as ImageIcon,
   Landmark,
   Link2,
   Loader2,
+  Lock,
   MapPin,
   Mic2,
   Plus,
@@ -206,6 +208,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
 
   // Step 2: Core Details + Start/End Schedule + Locate on Map + Cover + Activities + Main Guests + Multi-Events
   const [name, setName] = useState('');
+  const [isPrivate, setIsPrivate] = useState(false);
   const [date, setDate] = useState('2026-12-28');
   const [startTime, setStartTime] = useState('10:00');
   const [endDate, setEndDate] = useState('2026-12-28');
@@ -666,6 +669,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
         expenses: initialExpenses,
         budgetBreakdown: breakdown,
         guests,
+        isPrivate,
       };
 
       onCreateEvent(newEvent);
@@ -995,6 +999,86 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
                     placeholder="e.g. Nanyuki Weekend Roadtrip / Nairobi Summer Fest"
                     className="w-full rounded-xl border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] px-4 py-3 text-sm text-[#0A1E5C] dark:text-white focus:border-[#1A6BFF] focus:outline-none"
                   />
+                </div>
+
+                {/* Room Visibility: Public vs Private (Invite-Only) */}
+                <div className="sm:col-span-2 rounded-2xl border border-[#D6E6FF] dark:border-[#2B7FFF]/25 bg-[#F0F6FF]/60 dark:bg-[#0B1A3A] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0A1E5C] dark:text-white">
+                      {isPrivate ? (
+                        <Lock className="h-3.5 w-3.5 text-amber-500" />
+                      ) : (
+                        <Globe className="h-3.5 w-3.5 text-[#1A6BFF]" />
+                      )}
+                      Room Visibility
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                        isPrivate
+                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                          : 'bg-[#1A6BFF]/12 text-[#1A6BFF] dark:text-blue-200'
+                      }`}
+                    >
+                      {isPrivate ? 'Private • Invite-Only' : 'Public • Discoverable'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsPrivate(false)}
+                      className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                        !isPrivate
+                          ? 'border-[#1A6BFF] bg-white dark:bg-[#13224A] shadow-sm ring-1 ring-[#1A6BFF]/30'
+                          : 'border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white/50 dark:bg-[#13224A]/50 hover:border-[#1A6BFF]/50'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                          !isPrivate
+                            ? 'bg-[#1A6BFF] text-white'
+                            : 'bg-[#F0F6FF] dark:bg-[#0B1A3A] text-[#0A1E5C]/60 dark:text-white/60'
+                        }`}
+                      >
+                        <Globe className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#0A1E5C] dark:text-white">
+                          Public Room
+                        </p>
+                        <p className="text-[11px] text-[#0A1E5C]/65 dark:text-white/65 leading-snug mt-0.5">
+                          Visible on Home so anyone on Monte can view &amp; join.
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsPrivate(true)}
+                      className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                        isPrivate
+                          ? 'border-amber-500 bg-white dark:bg-[#13224A] shadow-sm ring-1 ring-amber-500/30'
+                          : 'border-[#D6E6FF] dark:border-[#2B7FFF]/20 bg-white/50 dark:bg-[#13224A]/50 hover:border-amber-500/50'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                          isPrivate
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-[#F0F6FF] dark:bg-[#0B1A3A] text-[#0A1E5C]/60 dark:text-white/60'
+                        }`}
+                      >
+                        <Lock className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#0A1E5C] dark:text-white">
+                          Private Room
+                        </p>
+                        <p className="text-[11px] text-[#0A1E5C]/65 dark:text-white/65 leading-snug mt-0.5">
+                          Hidden from public feeds. Only people with your invite link can join.
+                        </p>
+                      </div>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Event Schedule: Start Date/Time → End Date/Time */}

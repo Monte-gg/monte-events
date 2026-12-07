@@ -1,6 +1,6 @@
 {
-  "version": "3.0.5",
+  "version": "3.0.6",
   "downloadUrl": "https://github.com/Monte-gg/monte-events/releases/latest/download/MonteEvents.apk",
   "releaseUrl": "https://github.com/Monte-gg/monte-events/releases/latest",
-  "releaseNotes": "Supabase Security Advisor RLS hardening with strict ownership policies and aligned room, guest, chat, and media writes."
+  "releaseNotes": "Added Public / Private (invite-only) room toggle on room creation and inside Event Rooms, with Private room filtering and badges."
 }

@@ -109,6 +109,7 @@ interface RawRoom {
   main_guests?: MainGuest[];
   sub_events?: SubEvent[];
   location_pin_url?: string | null;
+  is_private?: boolean | null;
   guests?: RawGuest[];
   expenses?: RawExpense[];
 }
@@ -221,6 +222,7 @@ function mapRoom(r: RawRoom): MonteEvent {
     mainGuests: Array.isArray(r.main_guests) ? r.main_guests : [],
     subEvents: Array.isArray(r.sub_events) ? r.sub_events : [],
     locationPinUrl: r.location_pin_url || undefined,
+    isPrivate: Boolean(r.is_private),
   };
 }
 
@@ -342,6 +344,7 @@ export async function createRoomOnApi(
         main_guests: event.mainGuests || [],
         sub_events: event.subEvents || [],
         location_pin_url: event.locationPinUrl || null,
+        is_private: Boolean(event.isPrivate),
         expenses: (event.expenses || []).map((ex) => ({
           title: ex.title,
           category: ex.category,
@@ -426,6 +429,7 @@ export async function updateRoomOnApi(
     payoutReference?: string;
     directUnlockPaid?: boolean;
     directUnlockReference?: string;
+    isPrivate?: boolean;
   }
 ): Promise<boolean> {
   try {
@@ -463,6 +467,7 @@ export async function updateRoomOnApi(
         ...(updates.payoutReference !== undefined
           ? { payout_reference: updates.payoutReference }
           : {}),
+        ...(updates.isPrivate !== undefined ? { is_private: updates.isPrivate } : {}),
         ...(updates.directUnlockPaid !== undefined
           ? { direct_unlock_paid: updates.directUnlockPaid }
           : {}),

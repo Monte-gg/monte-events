@@ -46,6 +46,7 @@ import {
   toggleGuestPaidInSupabase,
   updateMessagePinInSupabase,
   updateMessageReactionsInSupabase,
+  updateRoomPrivacyDirectlyInSupabase,
   uploadMediaInSupabase,
   upsertProfileInSupabase,
 } from './lib/monteService';
@@ -1676,6 +1677,7 @@ function MonteAppContent() {
       mpesaName?: string;
       payoutType?: PayoutType;
       hostMpesaPhone?: string;
+      isPrivate?: boolean;
     }
   ) => {
     if (isGuestMode) {
@@ -1706,13 +1708,21 @@ function MonteAppContent() {
               ...(updates.hostMpesaPhone !== undefined
                 ? { hostMpesaPhone: updates.hostMpesaPhone }
                 : {}),
+              ...(updates.isPrivate !== undefined ? { isPrivate: updates.isPrivate } : {}),
             }
           : ev
       )
     );
+    if (updates.isPrivate !== undefined) {
+      void updateRoomPrivacyDirectlyInSupabase(eventId, updates.isPrivate);
+    }
     void updateRoomOnApi(eventId, updates);
     showToast(
-      updates.hostMpesaPhone
+      updates.isPrivate !== undefined
+        ? updates.isPrivate
+          ? 'Room is now Private (invite-only)'
+          : 'Room is now Public (visible to everyone)'
+        : updates.hostMpesaPhone
         ? 'Host M-PESA payout phone updated!'
         : 'Room settings updated!'
     );
@@ -2665,7 +2675,23 @@ function MonteAppContent() {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
-  const activeEvent = events.find((e) => e.id === activeEventId) || events[0];
+  const visibleEvents = useMemo(() => {
+    const emailLower = (user.email || '').trim().toLowerCase();
+    const nameLower = (user.name || '').trim().toLowerCase();
+    return events.filter((ev) => {
+      if (!ev.isPrivate) return true;
+      if (isGuestMode) return false;
+      if (isUserRoomHost(ev)) return true;
+      return ev.guests.some(
+        (g) =>
+          (emailLower && g.email && g.email.trim().toLowerCase() === emailLower) ||
+          (nameLower && g.name && g.name.trim().toLowerCase() === nameLower)
+      );
+    });
+  }, [events, isGuestMode, isUserRoomHost, user.email, user.name]);
+
+  const activeEvent =
+    events.find((e) => e.id === activeEventId) || visibleEvents[0] || events[0];
 
   const handleContinueAfterVerified = () => {
     setShowEmailVerified(false);
@@ -2773,7 +2799,7 @@ function MonteAppContent() {
           {currentPage === 'dashboard' && (
             <DashboardPage
               user={user}
-              events={events}
+              events={visibleEvents}
               media={media}
               notifications={notifications}
               apiStatus={apiStatus}
@@ -2809,7 +2835,7 @@ function MonteAppContent() {
 
           {currentPage === 'rooms' && (
             <MyRoomsPage
-              events={events}
+              events={visibleEvents}
               isRoomHost={isUserRoomHost}
               onOpenEvent={handleOpenEvent}
               onDeleteEvent={handleDeleteEvent}

@@ -11,7 +11,9 @@ import {
   ExternalLink,
   Film,
   Flag,
+  Globe,
   Image as ImageIcon,
+  Lock,
   LogOut,
   MapPin,
   MessageCircle,
@@ -101,6 +103,7 @@ interface EventRoomPageProps {
       mpesaName?: string;
       payoutType?: PayoutType;
       hostMpesaPhone?: string;
+      isPrivate?: boolean;
     }
   ) => void;
   onUploadMedia: (eventId: string, items: MediaItem[]) => void;
@@ -484,27 +487,65 @@ export const EventRoomPage: React.FC<EventRoomPageProps> = ({
           <ArrowLeft className="h-4 w-4" />
           Back to Rooms
         </button>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
           {isHost ? (
-            <button
-              type="button"
-              onClick={() => setDeleteConfirmOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-red-400/40 bg-red-500/10 hover:bg-red-500/20 px-3.5 py-2 text-xs font-extrabold text-red-600 dark:text-red-400 transition"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete Room
-            </button>
-          ) : (
-            user.memberSince !== 'Preview Mode' && (
+            <>
               <button
                 type="button"
-                onClick={() => setReportModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] hover:border-red-400/60 hover:text-red-600 dark:hover:text-red-400 px-3 py-2 text-xs font-bold text-[#0A1E5C]/70 dark:text-white/70 transition"
+                onClick={() =>
+                  onUpdateRoom?.(event.id, { isPrivate: !event.isPrivate })
+                }
+                title={
+                  event.isPrivate
+                    ? 'Private room (invite-only) — click to make Public'
+                    : 'Public room — click to make Private'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-extrabold transition ${
+                  event.isPrivate
+                    ? 'border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300'
+                    : 'border-emerald-400/50 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                }`}
               >
-                <Flag className="h-3.5 w-3.5" />
-                Report Event
+                {event.isPrivate ? (
+                  <>
+                    <Lock className="h-3.5 w-3.5" />
+                    Private
+                  </>
+                ) : (
+                  <>
+                    <Globe className="h-3.5 w-3.5" />
+                    Public
+                  </>
+                )}
               </button>
-            )
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-red-400/40 bg-red-500/10 hover:bg-red-500/20 px-3.5 py-2 text-xs font-extrabold text-red-600 dark:text-red-400 transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Room
+              </button>
+            </>
+          ) : (
+            <>
+              {event.isPrivate && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/12 px-3 py-1.5 text-xs font-extrabold text-amber-700 dark:text-amber-300">
+                  <Lock className="h-3.5 w-3.5" />
+                  Private
+                </span>
+              )}
+              {user.memberSince !== 'Preview Mode' && (
+                <button
+                  type="button"
+                  onClick={() => setReportModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#D6E6FF] dark:border-[#2B7FFF]/30 bg-white dark:bg-[#13224A] hover:border-red-400/60 hover:text-red-600 dark:hover:text-red-400 px-3 py-2 text-xs font-bold text-[#0A1E5C]/70 dark:text-white/70 transition"
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  Report Event
+                </button>
+              )}
+            </>
           )}
           <div className="hidden sm:block">
             <ThemeToggle />

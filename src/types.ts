@@ -100,6 +100,7 @@ export interface PublicInvitePreview {
   paidCount: number;
   inviteCode: string;
   createdBy: string;
+  isPrivate?: boolean;
 }
 
 export interface Guest {
@@ -206,6 +207,7 @@ export interface MonteEvent {
   mainGuests?: MainGuest[];
   subEvents?: SubEvent[];
   locationPinUrl?: string;
+  isPrivate?: boolean;
 }
 
 export interface UserProfile {

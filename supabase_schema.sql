@@ -1159,3 +1159,7 @@ BEGIN
     REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
   END IF;
 END $$;
+
+-- 15. Private / Public Room Visibility Toggle
+ALTER TABLE IF EXISTS public.rooms ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE IF EXISTS public.events ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;

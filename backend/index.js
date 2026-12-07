@@ -525,6 +525,7 @@ app.post('/api/rooms', async (req, res) => {
       main_guests = [],
       sub_events = [],
       location_pin_url = null,
+      is_private = false,
       guests = [],
       expenses = [],
     } = req.body || {};
@@ -563,6 +564,7 @@ app.post('/api/rooms', async (req, res) => {
       ...(prowlpay_channel_id ? { prowlpay_channel_id } : {}),
       ...(payout_account ? { payout_account } : {}),
       ...(payout_reference ? { payout_reference } : {}),
+      is_private: Boolean(is_private),
       ...(direct_unlock_paid ? { direct_unlock_paid: true } : {}),
       ...(direct_unlock_reference ? { direct_unlock_reference } : {}),
       ...(host_email ? { host_email } : {}),
@@ -679,6 +681,7 @@ app.patch('/api/rooms/:id', async (req, res) => {
       'direct_unlock_paid',
       'direct_unlock_reference',
       'host_mpesa_phone',
+      'is_private',
     ];
     const updates = {};
     for (const key of allowed) {

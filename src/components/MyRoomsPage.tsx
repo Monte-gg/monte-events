@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
+  Lock,
   MapPin,
   MessageCircle,
   Plus,
@@ -157,10 +158,18 @@ export const MyRoomsPage: React.FC<MyRoomsPageProps> = ({
                   />
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0A1430]/85 via-transparent to-transparent" />
-                <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
-                  <span className="rounded-full bg-[#1A6BFF] px-3 py-1 text-[11px] font-extrabold text-white">
-                    {event.customType || event.type}
-                  </span>
+                <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="rounded-full bg-[#1A6BFF] px-3 py-1 text-[11px] font-extrabold text-white truncate">
+                      {event.customType || event.type}
+                    </span>
+                    {event.isPrivate && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-1 text-[10px] font-extrabold text-white shadow">
+                        <Lock className="h-2.5 w-2.5" />
+                        Private
+                      </span>
+                    )}
+                  </div>
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/95 dark:bg-[#0A1430]/90 px-2.5 py-1 text-[11px] font-bold text-[#0A1E5C] dark:text-white">
                     <Calendar className="h-3 w-3 text-[#1A6BFF]" />
                     {formatDateShort(event.date)}

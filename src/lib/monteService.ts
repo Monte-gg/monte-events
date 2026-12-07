@@ -705,6 +705,7 @@ export async function loadRoomsDirectlyFromSupabase(): Promise<MonteEvent[] | nu
       mainGuests: Array.isArray(r.main_guests) ? r.main_guests : [],
       subEvents: Array.isArray(r.sub_events) ? r.sub_events : [],
       locationPinUrl: r.location_pin_url || undefined,
+      isPrivate: Boolean(r.is_private),
     }));
   } catch {
     return null;
@@ -756,6 +757,7 @@ export async function createRoomDirectlyInSupabase(
         ? { sub_events: event.subEvents }
         : {}),
       ...(event.locationPinUrl ? { location_pin_url: event.locationPinUrl } : {}),
+      is_private: Boolean(event.isPrivate),
     };
 
     let { data: room, error: roomErr } = await supabase
@@ -956,9 +958,26 @@ export async function fetchInvitePreviewDirectlyFromSupabase(inviteCode: string)
       paidCount,
       inviteCode: room.invite_code,
       createdBy: room.created_by || 'Monte Host',
+      isPrivate: Boolean(room.is_private),
     };
   } catch {
     return null;
+  }
+}
+
+export async function updateRoomPrivacyDirectlyInSupabase(
+  roomId: string,
+  isPrivate: boolean
+): Promise<boolean> {
+  if (!roomId || roomId.startsWith('evt-')) return false;
+  try {
+    const { error } = await supabase
+      .from('rooms')
+      .update({ is_private: isPrivate })
+      .eq('id', roomId);
+    return !error;
+  } catch {
+    return false;
   }
 }
 
